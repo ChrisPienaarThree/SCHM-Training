@@ -260,7 +260,7 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; }
   // [id, tag, message, priority(1 high), test(s)]  s = model state (what the DCS sees = s.pv)
   var ALARMS = [
     ['FAL1001', 'FIC-1001', 'Feed flow low', 2, function (s) { return s.pv.F < 12; }],
-    ['TAH1101', 'TIC-1101', 'Reactor temperature high', 2, function (s) { return s.pv.T > 170; }],
+    ['TAH1101', 'TIC-1101', 'Reactor temperature high', 2, function (s) { return s.pv.T > 175; }],
     ['TAHH1101', 'TIC-1101', 'Reactor temperature very high', 1, function (s) { return s.pv.T > 182; }],
     ['TAL1101', 'TIC-1101', 'Reactor temperature low', 3, function (s) { return s.pv.T < 145; }],
     ['TZHH1102', 'I-1101', 'SIS TRIP: reactor feed and steam shut', 1, function (s) { return s.trip; }],
