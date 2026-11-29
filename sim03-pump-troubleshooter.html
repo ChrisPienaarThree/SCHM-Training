@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIM-03 Pump troubleshooter</title>
+<style>
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --ink: #18202b; --muted: #5b6676; --line: #d5dbe3;
+  --accent: #1f5fa8; --accent-ink: #ffffff; --ok: #1d7a3a; --bad: #b3261e; --warn: #9a6700;
+  --sel: #e8590c; --paper: #ffffff; --draw: #1b1f24;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161c; --panel: #1b2129; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2f3843;
+    --accent: #5b9be6; --accent-ink: #0b1220; --ok: #4cc07a; --bad: #ff8a80; --warn: #e3b341; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161c; --panel: #1b2129; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2f3843;
+  --accent: #5b9be6; --accent-ink: #0b1220; --ok: #4cc07a; --bad: #ff8a80; --warn: #e3b341; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; min-height: 36px; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
+select, input[type=search], input[type=text] { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 8px; min-height: 36px; }
+.tip { position: fixed; z-index: 1000; max-width: 300px; padding: 6px 9px; border-radius: 6px; background: #222a35; color: #fff; font-size: 13px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.tip.show { opacity: 1; }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+.muted { color: var(--muted); }
+.ok { color: var(--ok); } .bad { color: var(--bad); }
+table.grid { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.grid th, table.grid td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+table.grid th { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.zoombar { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; z-index: 5; }
+.zoombar button { min-width: 40px; background: var(--panel); }
+svg.view { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; display: block; width: 100%; height: 100%; }
+svg.view.panning { cursor: grabbing; }
+[hidden] { display: none !important; }
+
+.app { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; height: 100dvh; }
+header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 17px; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 12px; }
+.safe { flex: 1 1 100%; } .safe label { display: block; padding: 2px 0; } .safe summary { cursor: pointer; font-weight: 700; color: var(--warn); }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 8px; padding: 0 8px 8px; min-height: 0; }
+.left { position: relative; min-height: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+#world text { fill: #1b1f24; font-family: Arial, Helvetica, sans-serif; }
+.bg { fill: #fff; } .eq { fill: #dbe2ea; stroke: #3c4654; stroke-width: 2; } .fin { stroke: #3c4654; stroke-width: 2; fill: none; }
+.shaft { fill: #8b96a5; } .guard { fill: rgba(242,190,50,.75); stroke: #8a6a00; stroke-width: 2; } .gauge circle { fill: #fff; stroke: #3c4654; stroke-width: 3; } .panel { fill: #eef1f5; stroke: #3c4654; }
+.pt { cursor: pointer; outline: none; } .pt circle { fill: #fff; stroke: #1f5fa8; stroke-width: 3; }
+.pt:hover circle, .pt:focus-visible circle { fill: #d6e6fa; } .pt.sel circle { fill: #ffd8bf; stroke: #e8590c; }
+aside { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.stabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); } .stabs button { flex: 1; }
+.pane { overflow: auto; padding: 8px 12px; flex: 1; min-height: 0; } .pane h3 { margin: 4px 0; font-size: 16px; }
+.value { font-size: 28px; font-weight: 700; margin: 6px 0; overflow-wrap: anywhere; } .warn { color: var(--warn); }
+.bars div { display: grid; grid-template-columns: 140px 1fr; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; } .bars i { display: block; height: 12px; background: var(--accent); border-radius: 3px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; } fieldset label { display: flex; gap: 8px; padding: 3px 0; } fieldset p { margin: 4px 0; }
+@media (max-width: 860px) { .app { height: auto; display: block; } main { grid-template-columns: minmax(0, 1fr); } .left { height: 52vh; margin-bottom: 8px; } .pane { overflow: auto; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>SIM-03 Pump troubleshooter · Training Plant TP</h1><span class="tag">Fictional plant · illustrative data</span><span class="muted" style="font-size:13px">Wheel or pinch to zoom · drag to move · double-click to fit</span></header>
+  <nav>
+    <select id="scen" aria-label="Exercise" data-tip="Choose the healthy pump or a fault exercise"></select>
+    <button data-tool="vib" class="primary" data-tip="Measures shaking, in mm/s">Vibration meter</button>
+    <label id="dirs" data-tip="H horizontal, V vertical, A along the shaft">Direction <select id="dir"><option value="H">H</option><option value="V">V</option><option value="A">A</option></select></label>
+    <button data-tool="temp" data-tip="Measures surface temperature without touching">IR thermometer</button>
+    <button data-tool="us" data-tip="Hears high-pitched sound from bearings and leaks">Ultrasonic</button>
+    <button data-tool="look" data-tip="Use your eyes and ears">Look and listen</button>
+    <details class="safe" open><summary id="safestate">Safety checks</summary>
+      <label><input type="checkbox"> The panel operator knows I am working at the pump</label>
+      <label><input type="checkbox"> I wear hearing protection, safety glasses and the site PPE</label>
+      <label><input type="checkbox"> The coupling guard is in place. I will not touch moving parts</label>
+    </details>
+  </nav>
+  <main>
+    <div class="left">
+      <svg id="view" class="view" role="application" aria-label="Pump P-101A with measurement points"><g id="world"></g></svg>
+      <div class="zoombar"><button id="zout" aria-label="Zoom out" data-tip="Zoom out">−</button><button id="zin" aria-label="Zoom in" data-tip="Zoom in">+</button><button id="zfit" data-tip="Show the whole pump">Fit</button><button id="z100" data-tip="Actual size">100%</button></div>
+    </div>
+    <aside>
+      <div class="stabs" role="tablist"><button class="stab" role="tab" data-tab="read" data-tip="Latest reading">Reading</button><button class="stab" role="tab" data-tab="log" data-tip="All your readings">Log</button><button class="stab" role="tab" data-tab="report" data-tip="Say what is wrong">Diagnosis</button></div>
+      <div class="pane" id="read"><div id="readout" aria-live="polite"></div><p class="muted" style="font-size:12px">Severity bands used here (illustrative site limits): Good below 2.8, Watch 2.8–4.5, Alarm 4.5–7.1, Danger above 7.1 mm/s.</p></div>
+      <div class="pane" id="log" hidden></div>
+      <div class="pane" id="report" hidden></div>
+    </aside>
+  </main>
+</div>
+<script>/* Shared by all the simulators: zoom/pan viewport, hover tips, safe storage. */
+(function () {
+  'use strict';
+
+  // Zoom/pan for an <svg> holding one <g> "world". Wheel zooms around the cursor,
+  // drag pans, double-click fits, two-finger pinch zooms, one-finger swipe pans.
+  function Viewport(svg, world, size, opts) {
+    opts = opts || {};
+    var s = 1, tx = 0, ty = 0, W = size.w, H = size.h;
+    var minS = opts.min || 0.1, maxS = opts.max || 8;
+    var pts = new Map(), start = null, pinch = null;
+    var self = this;
+    this.moved = false; // true right after a drag, so callers can ignore the click
+
+    function apply() {
+      world.setAttribute('transform', 'translate(' + tx + ',' + ty + ') scale(' + s + ')');
+      if (opts.onChange) opts.onChange(s);
+    }
+    function rect() { return svg.getBoundingClientRect(); }
+    function local(e) { var r = rect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+    function clamp(v) { return Math.max(minS, Math.min(maxS, v)); }
+
+    this.zoomAt = function (f, p) {
+      var r = rect(); p = p || { x: r.width / 2, y: r.height / 2 };
+      var ns = clamp(s * f), k = ns / s;
+      tx = p.x - (p.x - tx) * k; ty = p.y - (p.y - ty) * k; s = ns; apply();
+    };
+    this.fit = function (box) {
+      var r = rect(); box = box || { x: 0, y: 0, w: W, h: H };
+      if (!r.width || !r.height) return;
+      s = clamp(Math.min(r.width / box.w, r.height / box.h) * 0.96);
+      tx = (r.width - box.w * s) / 2 - box.x * s; ty = (r.height - box.h * s) / 2 - box.y * s; apply();
+    };
+    this.actual = function () { var r = rect(); var c = self.toWorld(r.width / 2, r.height / 2); s = 1; tx = r.width / 2 - c.x; ty = r.height / 2 - c.y; apply(); };
+    this.focus = function (box, minScale) {
+      var r = rect(); var ns = clamp(Math.max(minScale || 1.4, Math.min(r.width / (box.w + 200), r.height / (box.h + 200))));
+      s = Math.min(ns, 2.5); tx = r.width / 2 - (box.x + box.w / 2) * s; ty = r.height / 2 - (box.y + box.h / 2) * s; apply();
+    };
+    this.toWorld = function (x, y) { return { x: (x - tx) / s, y: (y - ty) / s }; };
+    this.setSize = function (w, h) { W = w; H = h; };
+    this.scale = function () { return s; };
+
+    svg.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      self.zoomAt(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), local(e));
+    }, { passive: false });
+    svg.addEventListener('dblclick', function (e) { e.preventDefault(); self.fit(); });
+    svg.addEventListener('pointerdown', function (e) {
+      if (e.button !== undefined && e.button > 0) return;
+      pts.set(e.pointerId, local(e));
+      self.moved = false;
+      if (pts.size === 1) start = { p: local(e), tx: tx, ty: ty };
+      if (pts.size === 2) {
+        var a = Array.from(pts.values());
+        pinch = { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), s: s };
+      }
+    });
+    svg.addEventListener('pointermove', function (e) {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, local(e));
+      if (pts.size === 2 && pinch) {
+        var a = Array.from(pts.values()); var d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+        var mid = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+        self.zoomAt(pinch.s * d / pinch.d / s, mid); self.moved = true; return;
+      }
+      if (!start) return;
+      var p = local(e), dx = p.x - start.p.x, dy = p.y - start.p.y;
+      if (!self.moved && Math.hypot(dx, dy) < 5) return;
+      if (!self.moved) { self.moved = true; try { svg.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } }
+      svg.classList.add('panning');
+      tx = start.tx + dx; ty = start.ty + dy; apply();
+    });
+    function end(e) {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) { start = null; svg.classList.remove('panning'); }
+    }
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    // After a drag the browser still fires click; swallow it once.
+    svg.addEventListener('click', function (e) { if (self.moved) { e.stopPropagation(); e.preventDefault(); self.moved = false; } }, true);
+    window.addEventListener('resize', function () { self.fit(); });
+  }
+
+  // Hover tips on any element with data-tip, after 0.4 s.
+  function Tips() {
+    var box = document.createElement('div'); box.className = 'tip'; box.setAttribute('role', 'tooltip');
+    document.body.appendChild(box);
+    var timer = null, cur = null, last = { x: 0, y: 0 };
+    function hide() { clearTimeout(timer); timer = null; box.classList.remove('show'); cur = null; }
+    function place() {
+      var r = box.getBoundingClientRect(), x = last.x + 14, y = last.y + 16;
+      if (x + r.width > innerWidth - 8) x = last.x - r.width - 10;
+      if (y + r.height > innerHeight - 8) y = last.y - r.height - 12;
+      box.style.left = Math.max(4, x) + 'px'; box.style.top = Math.max(4, y) + 'px';
+    }
+    document.addEventListener('pointermove', function (e) {
+      last = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'touch') return;
+      var t = e.target.closest && e.target.closest('[data-tip]');
+      if (t !== cur) {
+        hide(); cur = t;
+        if (t) timer = setTimeout(function () { box.textContent = t.getAttribute('data-tip'); box.classList.add('show'); place(); }, 400);
+      } else if (box.classList.contains('show')) place();
+    });
+    document.addEventListener('pointerdown', hide);
+    document.addEventListener('scroll', hide, true);
+  }
+
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  };
+
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  window.TP = { Viewport: Viewport, Tips: Tips, store: store, esc: esc };
+})();
+</script>
+<script>/* SIM-03 data: pump P-101A, measurement points, fault signatures. All values illustrative. */
+(function () {
+  'use strict';
+  var POINTS = {
+    MNDE: { name: 'Motor non-drive-end bearing', x: 215, y: 250 }, MDE: { name: 'Motor drive-end bearing', x: 390, y: 250 },
+    CPL: { name: 'Coupling (guarded)', x: 465, y: 300 }, PDE: { name: 'Pump drive-end bearing', x: 545, y: 300 },
+    SEAL: { name: 'Mechanical seal', x: 640, y: 335 }, CAS: { name: 'Pump casing', x: 715, y: 250 },
+    SUC: { name: 'Suction pipe', x: 860, y: 300 }, BASE: { name: 'Base plate and holding-down bolts', x: 420, y: 450 }
+  };
+  // healthy baseline
+  var BASE = {
+    vib: { MNDE: { H: 1.4, V: 1.1, A: 0.8 }, MDE: { H: 1.6, V: 1.2, A: 0.9 }, PDE: { H: 1.9, V: 1.4, A: 1.0 }, CAS: { H: 2.1, V: 1.7, A: 1.2 }, BASE: { H: 0.5, V: 0.4, A: 0.3 } },
+    spec: { one: 0.7, two: 0.2, many: 0.1, hf: 0.1 },   // share of vibration: 1x, 2x, many harmonics, high frequency
+    temp: { MNDE: 52, MDE: 55, CPL: 34, PDE: 58, SEAL: 48, CAS: 62, SUC: 60, BASE: 31 },
+    us: { MNDE: 22, MDE: 24, PDE: 26, SEAL: 24, CAS: 30, SUC: 28 },
+    gauge: { suction: 0.35, discharge: 6.2, amps: 21, flow: 25 },
+    look: { MNDE: 'Clean. Normal hum.', MDE: 'Clean. Normal hum.', CPL: 'Guard in place. No rubbing noise.', PDE: 'Oil level in the sight glass is normal.', SEAL: 'Dry. No drips.', CAS: 'Steady, smooth noise.', SUC: 'Strainer pressure drop normal.', BASE: 'Bolts tight. No cracks in the grout.' }
+  };
+  var FAULTS = {
+    healthy: { name: 'No fault (healthy pump)' },
+    imbalance: { name: 'Impeller out of balance', vib: { PDE: { H: 7.8, V: 5.6 }, CAS: { H: 6.9, V: 5.0 }, MDE: { H: 3.4, V: 2.6 } }, spec: { one: 0.92, two: 0.05, many: 0.02, hf: 0.01 }, temp: { PDE: 64 } },
+    misalignment: { name: 'Shaft misalignment', vib: { MDE: { H: 4.6, V: 3.8, A: 6.4 }, PDE: { H: 5.0, V: 4.1, A: 6.9 } }, spec: { one: 0.3, two: 0.62, many: 0.05, hf: 0.03 }, temp: { CPL: 61, MDE: 69, PDE: 72 }, look: { CPL: 'Rubber dust under the coupling guard.' }, amps: 23 },
+    bearing: { name: 'Pump drive-end bearing wear', vib: { PDE: { H: 5.6, V: 5.1, A: 2.8 } }, spec: { one: 0.15, two: 0.1, many: 0.15, hf: 0.6 }, temp: { PDE: 91 }, us: { PDE: 51 }, look: { PDE: 'Rough grinding noise. Oil looks dark.' } },
+    cavitation: { name: 'Cavitation (suction pressure too low)', vib: { CAS: { H: 6.0, V: 5.4, A: 3.9 }, PDE: { H: 4.4, V: 3.9 } }, spec: { one: 0.15, two: 0.05, many: 0.1, hf: 0.7 }, us: { CAS: 58, SUC: 52 }, gauge: { suction: -0.25, discharge: 4.9, amps: 18, flow: 19 }, look: { CAS: 'Crackling noise, like gravel inside the pump.', SUC: 'Strainer is partly blocked.' } },
+    looseness: { name: 'Loose holding-down bolts', vib: { PDE: { H: 3.2, V: 7.5 }, MDE: { V: 5.8 }, BASE: { H: 2.4, V: 5.9 } }, spec: { one: 0.3, two: 0.2, many: 0.45, hf: 0.05 }, look: { BASE: 'One bolt is loose. Fine dust and movement at the foot.' } },
+    seal: { name: 'Mechanical seal leak', temp: { SEAL: 79 }, us: { SEAL: 47 }, look: { SEAL: 'Liquid dripping from the seal. Hissing sound.' } }
+  };
+  var ORDER = { N: 'healthy', E1: 'imbalance', E2: 'bearing', E3: 'cavitation', E4: 'misalignment', E5: 'seal', E6: 'looseness' };
+  var NAMES = ['Impeller out of balance', 'Shaft misalignment', 'Bearing wear', 'Cavitation', 'Loose holding-down bolts', 'Mechanical seal leak'];
+  function q(sc, n, text, opts, ans, why) { return { id: sc + '-' + n, sc: sc, kind: 'choice', q: '[' + sc.replace('E', 'Exercise ') + '] ' + text, opts: opts, ans: ans, why: why }; }
+  function diag(sc, ans, why) { return q(sc, 1, 'What is the most likely problem?', NAMES, ans, why); }
+  var TASKS = [
+    diag('E1', 0, 'High vibration at running speed (1×), mostly radial (H and V) at the pump end.'),
+    q('E1', 2, 'What should you report and ask for?', ['Increase the flow', 'Report high 1× radial vibration and ask for the impeller to be checked and balanced', 'Tighten the seal', 'Nothing, it is normal'], 1, 'Give the readings and where they were taken.'),
+    diag('E2', 2, 'High-frequency vibration, high ultrasonic level and a hot pump drive-end bearing.'),
+    q('E2', 2, 'How urgent is it?', ['Check again next month', 'Urgent: report now, plan to change to the standby pump', 'Not urgent if the flow is good', 'Add oil and say nothing'], 1, 'A hot, noisy bearing can fail quickly.'),
+    diag('E3', 3, 'Low or negative suction pressure, crackling noise, falling discharge pressure and flow.'),
+    q('E3', 2, 'What is the likely cause of this fault here?', ['Worn coupling', 'Partly blocked suction strainer', 'Motor too big', 'Discharge valve fully open'], 1, 'The blocked strainer lowers suction pressure until the liquid boils inside the pump.'),
+    diag('E4', 1, 'Strong 2× and axial vibration, hot coupling and bearings next to it.'),
+    q('E4', 2, 'What is the right corrective work?', ['Balance the impeller', 'Laser or dial alignment of motor and pump, check coupling', 'Change the seal', 'Clean the strainer'], 1, 'Alignment corrects the cause; a new coupling alone would fail again.'),
+    diag('E5', 5, 'Drips, hiss, high ultrasonic level and temperature at the seal, with normal vibration.'),
+    q('E5', 2, 'First action?', ['Wipe it and carry on', 'Make the area safe, report, and follow the leak procedure', 'Remove the guard and tighten the shaft', 'Increase discharge pressure'], 1, 'A process leak is a safety and environment problem.'),
+    diag('E6', 4, 'High vertical vibration with many harmonics, movement at the base, a loose bolt.'),
+    q('E6', 2, 'Who tightens the bolt?', ['You, while the pump runs, without telling anyone', 'Maintenance under a work request, after checking alignment', 'Nobody', 'The lab'], 1, 'Report it. Retightening can change alignment, so it must be checked.')
+  ];
+  window.SIM03 = { POINTS: POINTS, BASE: BASE, FAULTS: FAULTS, ORDER: ORDER, TASKS: TASKS };
+})();
+</script>
+<script>/* SIM-03 Pump troubleshooter. */
+(function () {
+  'use strict';
+  var D = window.SIM03, esc = TP.esc, $ = function (s) { return document.querySelector(s); };
+  var svg = $('#view'), world = $('#world'), W = 1000, H = 560;
+  var vp = new TP.Viewport(svg, world, { w: W, h: H }, { min: 0.2, max: 6 });
+  new TP.Tips();
+  var sc = 'N', tool = 'vib', dir = 'H', ready = false, records = [];
+
+  function t(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.size || 14) + '"' + (o.mid ? ' text-anchor="middle"' : '') + (o.bold ? ' font-weight="700"' : '') + '>' + esc(s) + '</text>'; }
+  var h = '<rect class="bg" x="0" y="0" width="' + W + '" height="' + H + '"/>' + t(20, 34, 'Pump P-101A · Feed pump, 15 kW, 2 950 r/min', { size: 18, bold: true }) +
+    '<rect class="eq" x="150" y="400" width="640" height="36"/><rect class="eq" x="130" y="436" width="680" height="40" fill="url(#none)"/>' + t(470, 498, 'Base plate on concrete plinth', { mid: true, size: 12 }) +
+    '<rect class="eq" x="190" y="220" width="220" height="180" rx="16"/>' + t(300, 320, 'MOTOR', { mid: true, bold: true }) +
+    '<path class="fin" d="M215,232 V388 M240,232 V388 M360,232 V388 M385,232 V388"/>' +
+    '<rect class="shaft" x="410" y="298" width="200" height="18"/><rect class="guard" x="432" y="270" width="66" height="74" rx="8"/>' + t(465, 362, 'Coupling guard', { mid: true, size: 11 }) +
+    '<rect class="eq" x="515" y="270" width="80" height="130" rx="8"/>' + t(555, 390, 'Bearing', { mid: true, size: 11 }) +
+    '<circle class="eq" cx="700" cy="300" r="100"/>' + t(700, 312, 'PUMP', { mid: true, bold: true }) + '<rect class="eq" x="610" y="295" width="30" height="80"/>' +
+    '<rect class="eq" x="800" y="278" width="190" height="44"/>' + t(950, 268, 'Suction', { mid: true }) +
+    '<rect class="eq" x="678" y="80" width="44" height="122"/>' + t(750, 100, 'Discharge') +
+    '<g class="gauge"><circle cx="890" cy="220" r="28"/><path class="fin" d="M890,248 V278"/></g><g class="gauge"><circle cx="630" cy="120" r="28"/><path class="fin" d="M658,120 H678"/></g>' +
+    t(890, 182, 'PI suction', { mid: true, size: 12 }) + t(630, 82, 'PI discharge', { mid: true, size: 12 }) +
+    t(890, 225, '', { mid: true }).replace('<text', '<text id="g-s"') + t(630, 125, '', { mid: true }).replace('<text', '<text id="g-d"') +
+    '<g><rect class="panel" x="40" y="70" width="230" height="90" rx="8"/>' + t(55, 96, 'Local panel', { bold: true }) + '<text id="g-a" x="55" y="122" font-size="14"></text><text id="g-f" x="55" y="146" font-size="14"></text></g>';
+  Object.keys(D.POINTS).forEach(function (k) {
+    var p = D.POINTS[k];
+    h += '<g class="pt" data-p="' + k + '" tabindex="0" data-tip="' + esc(p.name + ' · click to measure') + '"><circle cx="' + p.x + '" cy="' + p.y + '" r="15"/>' + t(p.x, p.y + 5, { MNDE: 'MN', MDE: 'MD', CPL: 'C', PDE: 'PD', SEAL: 'S', CAS: 'CA', SUC: 'SU', BASE: 'B' }[k], { mid: true, size: 11, bold: true }) + '</g>';
+  });
+  world.innerHTML = h;
+
+  function fault() { return D.FAULTS[D.ORDER[sc]]; }
+  function jitter(v, f) { return v * (1 + (Math.random() - 0.5) * (f || 0.06)); }
+  function pick(group, p, sub) {
+    var f = fault()[group] || {}, b = D.BASE[group];
+    if (sub) return (f[p] && f[p][sub] !== undefined) ? f[p][sub] : (b[p] ? b[p][sub] : undefined);
+    return f[p] !== undefined ? f[p] : b[p];
+  }
+  function band(v) { return v < 2.8 ? ['Good', 'ok'] : v < 4.5 ? ['Watch', 'warn'] : v < 7.1 ? ['Alarm', 'bad'] : ['Danger', 'bad']; }
+  function gauges() {
+    var g = Object.assign({}, D.BASE.gauge, fault().gauge || {});
+    if (fault().amps) g.amps = fault().amps;
+    $('#g-s').textContent = g.suction.toFixed(2); $('#g-d').textContent = g.discharge.toFixed(1);
+    $('#g-a').textContent = 'Motor current: ' + g.amps.toFixed(0) + ' A (rated 28 A)'; $('#g-f').textContent = 'Flow: ' + g.flow.toFixed(0) + ' m³/h (normal 25)';
+  }
+  var UNIT = { vib: 'mm/s', temp: '°C', us: 'dB' }, TOOL = { vib: 'Vibration meter', temp: 'IR thermometer', us: 'Ultrasonic detector', look: 'Look and listen' };
+
+  function measure(k) {
+    var out = $('#readout'), name = D.POINTS[k].name;
+    world.querySelectorAll('.pt').forEach(function (g) { g.classList.toggle('sel', g.dataset.p === k); });
+    if (!ready) { out.innerHTML = '<p class="bad"><b>Stop.</b> Complete the safety checks before you take readings.</p>'; return; }
+    var val, extra = '', base = '';
+    if (tool === 'look') val = pick('look', k);
+    else if (k === 'CPL' && tool !== 'temp') { out.innerHTML = '<p class="bad"><b>Never touch a rotating coupling.</b> Leave the guard in place. Use the IR thermometer through the guard openings or look and listen.</p>'; return; }
+    else if (tool === 'vib') {
+      var v = pick('vib', k, dir);
+      if (v === undefined) { out.innerHTML = '<p class="muted">Take vibration readings on the bearing housings, casing or base.</p>'; return; }
+      v = jitter(v); var b = band(v);
+      val = v.toFixed(1) + ' mm/s (' + dir + ')'; base = 'healthy ' + D.BASE.vib[k][dir].toFixed(1);
+      var sp = (v > D.BASE.vib[k][dir] * 1.4 && fault().spec) || D.BASE.spec;
+      extra = '<p>Severity: <b class="' + b[1] + '">' + b[0] + '</b></p><div class="bars">' + [['one', '1× running speed'], ['two', '2× running speed'], ['many', 'Many harmonics'], ['hf', 'High frequency']].map(function (x) {
+        return '<div><span>' + x[1] + '</span><i style="width:' + Math.round(sp[x[0]] * 100) + '%"></i></div>';
+      }).join('') + '</div>';
+    } else {
+      var r = pick(tool, k);
+      if (r === undefined) { out.innerHTML = '<p class="muted">This tool is not used at that point.</p>'; return; }
+      val = Math.round(jitter(r, 0.03)) + ' ' + UNIT[tool]; base = 'healthy ' + D.BASE[tool][k];
+    }
+    out.innerHTML = '<h3>' + esc(name) + '</h3><p class="muted">' + TOOL[tool] + '</p><p class="value">' + esc(val) + '</p>' + (base ? '<p class="muted">' + base + ' ' + UNIT[tool] + '</p>' : '') + extra;
+    records.unshift({ p: name, tool: TOOL[tool], v: val, b: base }); records = records.slice(0, 30); drawLog();
+  }
+  function drawLog() {
+    $('#log').innerHTML = records.length ? '<table class="grid"><tr><th>Point</th><th>Tool</th><th>Reading</th><th>Baseline</th></tr>' + records.map(function (r) { return '<tr><td>' + esc(r.p) + '</td><td>' + r.tool + '</td><td>' + esc(r.v) + '</td><td>' + esc(r.b) + '</td></tr>'; }).join('') + '</table>' : '<p class="muted">Your readings appear here.</p>';
+  }
+  function drawReport() {
+    var qs = D.TASKS.filter(function (x) { return x.sc === sc; }), el = $('#report');
+    if (!qs.length) { el.innerHTML = '<p>This is the healthy pump. Take readings everywhere to learn what normal looks like. Then choose an exercise.</p>'; return; }
+    el.innerHTML = '<form id="rform">' + qs.map(function (x, i) {
+      return '<fieldset><legend>' + (i + 1) + '. ' + esc(x.q.replace(/^\[[^\]]+\] /, '')) + '</legend>' + x.opts.map(function (o, k) { return '<label><input type="radio" name="' + x.id + '" value="' + k + '"> ' + esc(o) + '</label>'; }).join('') + '<div id="fb-' + x.id + '"></div></fieldset>';
+    }).join('') + '<button class="primary">Check my diagnosis</button></form><div id="score" aria-live="polite"></div>';
+    $('#rform').onsubmit = function (e) {
+      e.preventDefault(); var ok = 0, done = 0, form = this;
+      if (!records.length) { $('#score').innerHTML = '<p class="bad">Take readings first. Diagnose from evidence.</p>'; return; }
+      qs.forEach(function (x) {
+        var v = form.querySelector('input[name="' + x.id + '"]:checked'), fb = $('#fb-' + x.id);
+        if (!v) { fb.innerHTML = '<p class="muted">Choose an answer.</p>'; return; }
+        done++; var right = +v.value === x.ans; if (right) ok++;
+        fb.innerHTML = '<p class="' + (right ? 'ok">Correct. ' : 'bad">Not quite. ') + esc(x.why) + '</p>';
+      });
+      if (done === qs.length) $('#score').innerHTML = '<p><b>Score: ' + ok + ' of ' + qs.length + '</b> · readings taken: ' + records.length + '</p>';
+    };
+  }
+  function setTab(n) {
+    document.querySelectorAll('.stab').forEach(function (b) { b.classList.toggle('primary', b.dataset.tab === n); b.setAttribute('aria-selected', b.dataset.tab === n); });
+    document.querySelectorAll('.pane').forEach(function (p) { p.hidden = p.id !== n; });
+  }
+  function load(id) { sc = id; records = []; $('#scen').value = id; gauges(); drawLog(); drawReport(); $('#readout').innerHTML = '<p class="muted">Choose a tool, then click a point on the pump.</p>'; setTab('read'); }
+
+  document.querySelectorAll('.stab').forEach(function (b) { b.onclick = function () { setTab(b.dataset.tab); }; });
+  document.querySelectorAll('[data-tool]').forEach(function (b) {
+    b.onclick = function () { tool = b.dataset.tool; document.querySelectorAll('[data-tool]').forEach(function (x) { x.classList.toggle('primary', x === b); x.setAttribute('aria-pressed', x === b); }); $('#dirs').hidden = tool !== 'vib'; };
+  });
+  $('#dir').onchange = function () { dir = this.value; };
+  document.querySelectorAll('.safe input').forEach(function (c) { c.onchange = function () { ready = Array.from(document.querySelectorAll('.safe input')).every(function (x) { return x.checked; }); $('#safestate').textContent = ready ? 'Safety checks done ✓' : 'Safety checks'; if (ready) $('.safe').open = false; }; });
+  function act(e) { var g = e.target.closest('.pt'); if (g) { measure(g.dataset.p); setTab('read'); } }
+  world.addEventListener('click', act);
+  world.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(e); } });
+  $('#scen').innerHTML = Object.keys(D.ORDER).map(function (k) { return '<option value="' + k + '">' + (k === 'N' ? 'Healthy pump (learn normal)' : 'Exercise ' + k.slice(1)) + '</option>'; }).join('');
+  $('#scen').onchange = function () { load(this.value); };
+  $('#zin').onclick = function () { vp.zoomAt(1.25); }; $('#zout').onclick = function () { vp.zoomAt(0.8); };
+  $('#zfit').onclick = function () { vp.fit(); }; $('#z100').onclick = function () { vp.actual(); };
+  load('N');
+  requestAnimationFrame(function () { vp.fit(); });
+  window.SIM03APP = { load: load, records: function () { return records; } };
+})();
+</script>
+</body>
+</html>

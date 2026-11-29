@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIM-08 Control room</title>
+<style>
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --ink: #18202b; --muted: #5b6676; --line: #d5dbe3;
+  --accent: #1f5fa8; --accent-ink: #ffffff; --ok: #1d7a3a; --bad: #b3261e; --warn: #9a6700;
+  --sel: #e8590c; --paper: #ffffff; --draw: #1b1f24;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161c; --panel: #1b2129; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2f3843;
+    --accent: #5b9be6; --accent-ink: #0b1220; --ok: #4cc07a; --bad: #ff8a80; --warn: #e3b341; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161c; --panel: #1b2129; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2f3843;
+  --accent: #5b9be6; --accent-ink: #0b1220; --ok: #4cc07a; --bad: #ff8a80; --warn: #e3b341; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; min-height: 36px; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
+select, input[type=search], input[type=text] { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 8px; min-height: 36px; }
+.tip { position: fixed; z-index: 1000; max-width: 300px; padding: 6px 9px; border-radius: 6px; background: #222a35; color: #fff; font-size: 13px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.tip.show { opacity: 1; }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+.muted { color: var(--muted); }
+.ok { color: var(--ok); } .bad { color: var(--bad); }
+table.grid { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.grid th, table.grid td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+table.grid th { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.zoombar { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; z-index: 5; }
+.zoombar button { min-width: 40px; background: var(--panel); }
+svg.view { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; display: block; width: 100%; height: 100%; }
+svg.view.panning { cursor: grabbing; }
+[hidden] { display: none !important; }
+
+.app { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; height: 100dvh; }
+header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 17px; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 12px; }
+#clock { font: 700 18px ui-monospace, Menlo, monospace; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 8px; padding: 0 8px 8px; min-height: 0; }
+.left { display: grid; grid-template-rows: minmax(0, 1.7fr) minmax(0, 1fr); gap: 8px; min-height: 0; min-width: 0; }
+.box { position: relative; min-height: 0; min-width: 0; border: 1px solid #39424e; border-radius: 8px; overflow: hidden; background: #20262e; }
+.box .zoombar button { background: #2c343f; color: #fff; border-color: #4a5563; min-height: 32px; }
+#pens { position: absolute; top: 4px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: #dfe5ee; z-index: 3; }
+#pens label { display: inline-flex; gap: 3px; align-items: center; background: rgba(32,38,46,.85); }
+/* DCS screen: dark grey in both themes */
+#mimic text, #trend text { fill: #dfe5ee; font-family: Arial, Helvetica, sans-serif; }
+.bg { fill: #20262e; }
+.pipe { fill: none; stroke: #8a97a8; stroke-width: 3; } .util { fill: none; stroke: #5d86b0; stroke-width: 2; }
+.eq { fill: #2f3843; stroke: #aeb9c7; stroke-width: 2; } .jacket { fill: none; stroke: #5d86b0; stroke-width: 1.5; }
+.valve path, #xv path { fill: #9fb0c4; stroke: #dfe5ee; } .valve.shut path, #xv.shut path { fill: #20262e; stroke: #ff6b60; }
+.val, .pumpbtn, .gauge { cursor: pointer; outline: none; }
+.val rect, .gauge rect, #sis rect { fill: #12161c; stroke: #59636f; }
+.val:hover rect, .val:focus-visible rect, .gauge:hover rect, .gauge:focus-visible rect, .pumpbtn:focus-visible circle { stroke: #fff; stroke-width: 2; }
+.val .num { text-anchor: end; }
+.val.al rect { fill: #6b4b00; stroke: #ffc53d; stroke-width: 2; }
+.val.al.unack rect { animation: flash 1s steps(1) infinite; }
+@keyframes flash { 50% { fill: #b3261e; } }
+@media (prefers-reduced-motion: reduce) { .val.al.unack rect { animation: none; fill: #b3261e; } }
+circle.run { fill: #2e7d4a; stroke: #dfe5ee; } circle.off { fill: #2f3843; stroke: #aeb9c7; } circle.tripped { fill: #b3261e; stroke: #fff; }
+#sis.tripped rect { fill: #b3261e; stroke: #fff; }
+.grid line, line.grid { stroke: #39424e; }
+aside { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.stabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
+.stabs button { flex: 1; }
+.pane { overflow: auto; padding: 8px 12px; flex: 1; min-height: 0; }
+.pane h3 { margin: 4px 0 8px; font-size: 16px; }
+#alarms table { font-size: 13px; }
+#alarms tr.unack.p1 td { background: color-mix(in srgb, #d93025 35%, transparent); }
+#alarms tr.unack.p2 td { background: color-mix(in srgb, #f9a825 35%, transparent); }
+#alarms tr.unack.p3 td { background: color-mix(in srgb, #3b82f6 25%, transparent); }
+#alarms tr.cleared td { color: var(--muted); }
+#acount:not(:empty) { background: #b3261e; color: #fff; border-radius: 999px; padding: 0 6px; margin-left: 4px; font-size: 12px; }
+.trow { display: flex; gap: 6px; margin: 8px 0; align-items: center; flex-wrap: wrap; }
+.slider { display: flex; gap: 8px; align-items: center; } .slider input { flex: 1; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; } fieldset label { display: flex; gap: 8px; padding: 3px 0; }
+.fb p { margin: 4px 0; }
+@media (max-width: 860px) {
+  .app { height: auto; display: block; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  .left { display: block; }
+  .box { height: 52vh; margin-bottom: 8px; }
+  .pane { overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>SIM-08 Control room · Training Plant TP</h1>
+    <span class="tag">Fictional plant · illustrative data</span>
+    <span class="muted" style="font-size:13px">Wheel or pinch to zoom · drag to move · double-click to fit</span>
+  </header>
+  <nav>
+    <select id="scen" aria-label="Exercise" data-tip="Choose normal running or a fault exercise"></select>
+    <button id="go" class="primary" data-tip="Run or pause the plant">Start</button>
+    <button id="rst" data-tip="Start this exercise again from steady state">Reset</button>
+    <label data-tip="Plant seconds per real second">Speed <select id="speed"><option value="1">×1</option><option value="5" selected>×5</option><option value="20">×20</option></select></label>
+    <span>Plant time <span id="clock">00:00</span></span>
+  </nav>
+  <main>
+    <div class="left">
+      <div class="box">
+        <svg id="mimic" class="view" role="application" aria-label="Unit 100 operator screen"><g id="mworld"></g></svg>
+        <div class="zoombar"><button id="zout" aria-label="Zoom out" data-tip="Zoom out">−</button><button id="zin" aria-label="Zoom in" data-tip="Zoom in">+</button><button id="zfit" data-tip="Show the whole screen">Fit</button><button id="z100" data-tip="Actual size">100%</button></div>
+      </div>
+      <div class="box">
+        <div id="pens"></div>
+        <svg id="trend" class="view" role="img" aria-label="Trend chart, last 10 minutes"><g id="tworld"></g></svg>
+        <div class="zoombar"><button id="tout" aria-label="Zoom trend out" data-tip="Zoom out">−</button><button id="tin" aria-label="Zoom trend in" data-tip="Zoom in">+</button><button id="tfit" data-tip="Show the whole trend">Fit</button><button id="t100" data-tip="Actual size">100%</button></div>
+      </div>
+    </div>
+    <aside>
+      <div class="stabs" role="tablist">
+        <button class="stab" role="tab" data-tab="alarms" data-tip="Alarm list">Alarms<span id="acount"></span></button>
+        <button class="stab" role="tab" data-tab="facep" data-tip="Controller details">Faceplate</button>
+        <button class="stab" role="tab" data-tab="report" data-tip="Your exercise report">Report</button>
+      </div>
+      <div class="pane" id="alarms"><div class="trow"><button id="ackall" data-tip="Acknowledge every alarm. Read them first">Acknowledge all</button><span class="muted">P1 = act now</span></div><table class="grid"><thead><tr><th>Time</th><th>Pri</th><th>Alarm</th><th></th></tr></thead><tbody id="alist"></tbody></table></div>
+      <div class="pane" id="facep" hidden><div id="face"></div></div>
+      <div class="pane" id="report" hidden></div>
+    </aside>
+  </main>
+</div>
+<script>/* Shared by all the simulators: zoom/pan viewport, hover tips, safe storage. */
+(function () {
+  'use strict';
+
+  // Zoom/pan for an <svg> holding one <g> "world". Wheel zooms around the cursor,
+  // drag pans, double-click fits, two-finger pinch zooms, one-finger swipe pans.
+  function Viewport(svg, world, size, opts) {
+    opts = opts || {};
+    var s = 1, tx = 0, ty = 0, W = size.w, H = size.h;
+    var minS = opts.min || 0.1, maxS = opts.max || 8;
+    var pts = new Map(), start = null, pinch = null;
+    var self = this;
+    this.moved = false; // true right after a drag, so callers can ignore the click
+
+    function apply() {
+      world.setAttribute('transform', 'translate(' + tx + ',' + ty + ') scale(' + s + ')');
+      if (opts.onChange) opts.onChange(s);
+    }
+    function rect() { return svg.getBoundingClientRect(); }
+    function local(e) { var r = rect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+    function clamp(v) { return Math.max(minS, Math.min(maxS, v)); }
+
+    this.zoomAt = function (f, p) {
+      var r = rect(); p = p || { x: r.width / 2, y: r.height / 2 };
+      var ns = clamp(s * f), k = ns / s;
+      tx = p.x - (p.x - tx) * k; ty = p.y - (p.y - ty) * k; s = ns; apply();
+    };
+    this.fit = function (box) {
+      var r = rect(); box = box || { x: 0, y: 0, w: W, h: H };
+      if (!r.width || !r.height) return;
+      s = clamp(Math.min(r.width / box.w, r.height / box.h) * 0.96);
+      tx = (r.width - box.w * s) / 2 - box.x * s; ty = (r.height - box.h * s) / 2 - box.y * s; apply();
+    };
+    this.actual = function () { var r = rect(); var c = self.toWorld(r.width / 2, r.height / 2); s = 1; tx = r.width / 2 - c.x; ty = r.height / 2 - c.y; apply(); };
+    this.focus = function (box, minScale) {
+      var r = rect(); var ns = clamp(Math.max(minScale || 1.4, Math.min(r.width / (box.w + 200), r.height / (box.h + 200))));
+      s = Math.min(ns, 2.5); tx = r.width / 2 - (box.x + box.w / 2) * s; ty = r.height / 2 - (box.y + box.h / 2) * s; apply();
+    };
+    this.toWorld = function (x, y) { return { x: (x - tx) / s, y: (y - ty) / s }; };
+    this.setSize = function (w, h) { W = w; H = h; };
+    this.scale = function () { return s; };
+
+    svg.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      self.zoomAt(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), local(e));
+    }, { passive: false });
+    svg.addEventListener('dblclick', function (e) { e.preventDefault(); self.fit(); });
+    svg.addEventListener('pointerdown', function (e) {
+      if (e.button !== undefined && e.button > 0) return;
+      pts.set(e.pointerId, local(e));
+      self.moved = false;
+      if (pts.size === 1) start = { p: local(e), tx: tx, ty: ty };
+      if (pts.size === 2) {
+        var a = Array.from(pts.values());
+        pinch = { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), s: s };
+      }
+    });
+    svg.addEventListener('pointermove', function (e) {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, local(e));
+      if (pts.size === 2 && pinch) {
+        var a = Array.from(pts.values()); var d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+        var mid = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+        self.zoomAt(pinch.s * d / pinch.d / s, mid); self.moved = true; return;
+      }
+      if (!start) return;
+      var p = local(e), dx = p.x - start.p.x, dy = p.y - start.p.y;
+      if (!self.moved && Math.hypot(dx, dy) < 5) return;
+      if (!self.moved) { self.moved = true; try { svg.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } }
+      svg.classList.add('panning');
+      tx = start.tx + dx; ty = start.ty + dy; apply();
+    });
+    function end(e) {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) { start = null; svg.classList.remove('panning'); }
+    }
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    // After a drag the browser still fires click; swallow it once.
+    svg.addEventListener('click', function (e) { if (self.moved) { e.stopPropagation(); e.preventDefault(); self.moved = false; } }, true);
+    window.addEventListener('resize', function () { self.fit(); });
+  }
+
+  // Hover tips on any element with data-tip, after 0.4 s.
+  function Tips() {
+    var box = document.createElement('div'); box.className = 'tip'; box.setAttribute('role', 'tooltip');
+    document.body.appendChild(box);
+    var timer = null, cur = null, last = { x: 0, y: 0 };
+    function hide() { clearTimeout(timer); timer = null; box.classList.remove('show'); cur = null; }
+    function place() {
+      var r = box.getBoundingClientRect(), x = last.x + 14, y = last.y + 16;
+      if (x + r.width > innerWidth - 8) x = last.x - r.width - 10;
+      if (y + r.height > innerHeight - 8) y = last.y - r.height - 12;
+      box.style.left = Math.max(4, x) + 'px'; box.style.top = Math.max(4, y) + 'px';
+    }
+    document.addEventListener('pointermove', function (e) {
+      last = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'touch') return;
+      var t = e.target.closest && e.target.closest('[data-tip]');
+      if (t !== cur) {
+        hide(); cur = t;
+        if (t) timer = setTimeout(function () { box.textContent = t.getAttribute('data-tip'); box.classList.add('show'); place(); }, 400);
+      } else if (box.classList.contains('show')) place();
+    });
+    document.addEventListener('pointerdown', hide);
+    document.addEventListener('scroll', hide, true);
+  }
+
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  };
+
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  window.TP = { Viewport: Viewport, Tips: Tips, store: store, esc: esc };
+})();
+</script>
+<script>/* SIM-08 data: alarms, exercises and report questions. Fictional plant; limits illustrative. */
+(function () {
+  'use strict';
+  // [id, tag, message, priority(1 high), test(s)]  s = model state (what the DCS sees = s.pv)
+  var ALARMS = [
+    ['FAL1001', 'FIC-1001', 'Feed flow low', 2, function (s) { return s.pv.F < 12; }],
+    ['TAH1101', 'TIC-1101', 'Reactor temperature high', 2, function (s) { return s.pv.T > 170; }],
+    ['TAHH1101', 'TIC-1101', 'Reactor temperature very high', 1, function (s) { return s.pv.T > 182; }],
+    ['TAL1101', 'TIC-1101', 'Reactor temperature low', 3, function (s) { return s.pv.T < 145; }],
+    ['TZHH1102', 'I-1101', 'SIS TRIP: reactor feed and steam shut', 1, function (s) { return s.trip; }],
+    ['FAL1105', 'CWS', 'Reactor cooling water flow low', 1, function (s) { return s.cw < 40; }],
+    ['PAL9001', 'IA', 'Instrument air pressure low', 1, function (s) { return s.air < 4.5; }],
+    ['XA101', 'P-101A', 'Feed pump P-101A tripped', 1, function (s) { return s.tripA; }],
+    ['LAH1201', 'LIC-1201', 'Column level high', 2, function (s) { return s.pv.L > 75; }],
+    ['LAL1201', 'LIC-1201', 'Column level low', 2, function (s) { return s.pv.L < 25; }],
+    ['LAH1202', 'LIC-1202', 'Reflux drum level high', 3, function (s) { return s.pv.D > 75; }],
+    ['LAL1202', 'LIC-1202', 'Reflux drum level low', 2, function (s) { return s.pv.D < 25; }],
+    ['PAH1301', 'PIC-1301', 'Column pressure high', 2, function (s) { return s.pv.P > 2.2; }],
+    ['PAHH1301', 'PIC-1301', 'Column pressure very high', 1, function (s) { return s.pv.P > 2.8; }],
+    ['AAL1301', 'AT-1301', 'Product purity below 99.5 %', 2, function (s) { return s.pv.A < 99.5; }]
+  ];
+  var SCENARIOS = [
+    { id: 'N', name: 'Normal running (explore)', brief: 'The unit is steady. Look at the screen, open faceplates and learn what normal looks like.' },
+    { id: 'E1', name: 'Exercise 1', brief: 'You are on the night shift. Watch the unit and respond.' },
+    { id: 'E2', name: 'Exercise 2', brief: 'The panel operator asks you to keep an eye on the feed section.' },
+    { id: 'E3', name: 'Exercise 3', brief: 'Production asks for a higher feed rate. Raise FIC-1001 to 24 m³/h and watch the column.', },
+    { id: 'E4', name: 'Exercise 4', brief: 'Several things start to happen at once. Find what links them.' },
+    { id: 'E5', name: 'Exercise 5', brief: 'The feed trend looks odd. Find out why.' },
+    { id: 'E6', name: 'Exercise 6', brief: 'The lab says product quality is drifting. Look for the cause.' }
+  ];
+  function q(sc, n, text, opts, ans, why) { return { id: sc + '-' + n, sc: sc, kind: 'choice', q: '[' + sc.replace('E', 'Exercise ') + '] ' + text, opts: opts, ans: ans, why: why }; }
+  var Q1 = 'What went wrong first?', Q3 = 'What should you do first?';
+  var TASKS = [
+    q('E1', 1, Q1, ['Feed pump trip', 'Loss of reactor cooling water', 'Condenser fouling', 'Instrument air failure'], 1, 'Cooling water flow fell first. Reactor temperature then climbed.'),
+    q('E1', 2, 'What happens if the temperature keeps rising?', ['Nothing, the DCS controls it', 'The SIS closes XV-1101 and the steam at 190 °C', 'The relief valve opens first', 'The pump stops'], 1, 'I-1101 trips at 190 °C. It is separate from the DCS.'),
+    q('E1', 3, Q3, ['Bypass the SIS to keep production', 'Tell the panel operator or supervisor at once and follow the alarm response procedure', 'Acknowledge all alarms and wait', 'Increase steam'], 1, 'Escalate fast. Never bypass a safety system.'),
+    q('E2', 1, Q1, ['Feed pump P-101A tripped', 'FV-1001 stuck', 'Tank T-101 empty', 'Flow transmitter failed'], 0, 'XA-101 came in, then feed flow fell.'),
+    q('E2', 2, 'FIC-1001 output went to 100 %. Why?', ['The controller is broken', 'It is trying to make flow, but there is no pump pressure', 'Someone put it in manual', 'The valve failed open'], 1, 'A controller opens the valve further when flow is low.'),
+    q('E2', 3, Q3, ['Report it, then follow the procedure to start standby pump P-101B', 'Start P-101A again and again', 'Open the bypass fully', 'Ignore it, flow will return'], 0, 'Report and use the standby pump by procedure. Find out why A tripped before restarting it.'),
+    q('E3', 1, 'What is wrong with the column level reading?', ['Nothing, it is very stable', 'It is frozen: it does not move when the process changes', 'It is noisy', 'It is in the wrong units'], 1, 'A perfectly flat signal during a process change is suspicious.'),
+    q('E3', 2, 'How do you confirm it?', ['Restart the DCS', 'Ask a field operator to read the local level gauge', 'Wait for an alarm', 'Change the alarm limit'], 1, 'Check against an independent reading in the field.'),
+    q('E3', 3, Q3, ['Report a faulty transmitter, put LIC-1201 in manual if the operator agrees', 'Leave it in auto', 'Bypass the alarm', 'Increase feed more'], 0, 'A controller with a false reading makes wrong moves.'),
+    q('E4', 1, Q1, ['Cooling water failure', 'Instrument air failure', 'Power failure', 'Feed pump trip'], 1, 'Instrument air pressure fell. All air-operated valves moved to fail positions.'),
+    q('E4', 2, 'FV-1001 is FC and FV-1206 is FO. What did they do?', ['Both closed', 'Both opened', 'FV-1001 closed and FV-1206 opened', 'Neither moved'], 2, 'FC = fail closed, FO = fail open.'),
+    q('E4', 3, Q3, ['Report instrument air failure and follow the emergency procedure', 'Put loops in manual and push outputs', 'Acknowledge alarms only', 'Start the standby pump'], 0, 'Without air the DCS cannot move the valves. Escalate.'),
+    q('E5', 1, 'What does the feed trend show?', ['A step change', 'A slow drift', 'Flow cycling up and down while the controller output saws', 'A frozen signal'], 2, 'Cycling with a sawing output is typical of a sticking valve.'),
+    q('E5', 2, 'Most likely cause?', ['Control valve FV-1001 sticking', 'Pump cavitation', 'Low cooling water', 'Lab error'], 0, 'The valve does not move smoothly when the signal changes.'),
+    q('E5', 3, Q3, ['Report it and raise a work request for the valve', 'Retune the controller yourself', 'Open the bypass without telling anyone', 'Ignore it'], 0, 'Report and record. Tuning and bypass need authority.'),
+    q('E6', 1, 'Which reading drifts first?', ['Column pressure rising', 'Feed flow falling', 'Reactor temperature falling', 'Instrument air'], 0, 'Pressure climbs slowly, then purity falls.'),
+    q('E6', 2, 'Most likely cause?', ['Overhead condenser not cooling well (fouling or low water)', 'Reboiler steam off', 'Feed tank empty', 'SIS trip'], 0, 'Poor condensing raises column pressure.'),
+    q('E6', 3, Q3, ['Record the trend, tell the panel operator, ask for a check of the condenser', 'Raise the purity alarm limit', 'Open the relief valve', 'Stop the unit yourself'], 0, 'Early reporting of a drift prevents off-spec product.')
+  ];
+  window.SIM08 = { ALARMS: ALARMS, SCENARIOS: SCENARIOS, TASKS: TASKS };
+})();
+</script>
+<script>/* SIM-08 Control room: small Unit 100 model with a DCS-style screen. Illustrative only. */
+(function () {
+  'use strict';
+  var D = window.SIM08, esc = TP.esc;
+  var $ = function (s) { return document.querySelector(s); };
+
+  // ---------------- model
+  var s, loops, scen = 'N', running = false, speed = 5, timer = null;
+  function loop(tag, pv, sp, op, kc, ti, direct, lo, hi, unit, valve, fail) {
+    return { tag: tag, pv: pv, sp: sp, op: op, kc: kc, ti: ti, direct: direct, lo: lo, hi: hi, unit: unit, valve: valve, fail: fail, auto: true, i: op, act: op };
+  }
+  function reset(id) {
+    scen = id || scen;
+    s = { t: 0, F: 20, T: 160, L: 50, D: 50, P: 1.5, A: 99.7, cw: 100, air: 6.0, pumpA: true, pumpB: false, tripA: false, trip: false, cond: 1, stuckLT: null, stick: false, faulted: false, gauge: null };
+    s.pv = { F: 20, T: 160, L: 50, D: 50, P: 1.5, A: 99.7 };
+    loops = {
+      FIC1001: loop('FIC-1001', 'F', 20, 50, 1.2, 15, false, 0, 30, 'm³/h', 'FV-1001', 0),
+      TIC1101: loop('TIC-1101', 'T', 160, 50, 1.5, 60, false, 100, 220, '°C', 'TV-1101', 0),
+      LIC1201: loop('LIC-1201', 'L', 50, 50, 1.5, 200, true, 0, 100, '%', 'LV-1201', 0),
+      LIC1202: loop('LIC-1202', 'D', 50, 50, 1.5, 200, true, 0, 100, '%', 'LV-1202', 0),
+      PIC1301: loop('PIC-1301', 'P', 1.5, 50, 25, 60, true, 0, 3.5, 'barg', 'condenser cooling', 100)
+    };
+    hist = []; alarms = {}; log = []; firstAlarm = null; firstAck = null;
+    sample();
+  }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function lag(cur, target, tau, dt) { return cur + (target - cur) * Math.min(1, dt / tau); }
+
+  function fault() {
+    var t = s.t;
+    if (scen === 'E1' && t >= 30) s.cw = Math.max(0, s.cw - 5);
+    if (scen === 'E2' && t >= 30 && !s.faulted) { s.faulted = true; s.pumpA = false; s.tripA = true; }
+    if (scen === 'E3' && t >= 20 && s.stuckLT === null) s.stuckLT = s.L;
+    if (scen === 'E4' && t >= 30) s.air = Math.max(0, s.air - 0.08);
+    if (scen === 'E5' && t >= 20 && !s.stick) { s.stick = true; loops.FIC1001.act += 7; } // first jump starts the cycle
+    if (scen === 'E6' && t >= 30) s.cond = Math.max(0.05, s.cond - 0.003);
+  }
+
+  function step() { // one simulated second
+    s.t++; fault();
+    var air = s.air >= 4, pumping = s.pumpA || s.pumpB;
+    Object.keys(loops).forEach(function (k) {
+      var c = loops[k], pv = s.pv[c.pv];
+      if (c.auto) {
+        var e = (c.direct ? pv - c.sp : c.sp - pv), gain = c.kc * (c.pv === 'P' ? 1 : 100 / (c.hi - c.lo));
+        c.i = clamp(c.i + gain * e / c.ti, 0, 100);
+        c.op = clamp(c.i + gain * e, 0, 100);
+      } else c.i = c.op;
+      var want = air ? c.op : c.fail;
+      if (k === 'PIC1301' && !air) want = 100;
+      // a sticking valve only jumps once the signal has moved far enough
+      if (k === 'FIC1001' && s.stick) { if (Math.abs(want - c.act) > 8) c.act = clamp(want + (want - c.act) * 0.6, 0, 100); }
+      else c.act = want;
+    });
+    var reflux = air ? 1 : 1.4;
+    var fv = s.trip ? 0 : loops.FIC1001.act;
+    s.F = lag(s.F, pumping ? fv * 0.4 : 0, 5, 1);
+    var steam = s.trip ? 0 : loops.TIC1101.act;
+    // losing cooling also leaves the reaction heat in the vessel, more than steam control can offset
+    var Tss = 100 + 1.2 * steam + 1.0 * s.F - 0.2 * s.cw + (1 - s.cw / 100) * 60;
+    if (s.cw < 60 && !s.trip) Tss += Math.max(0, s.T - 160) * 0.9;
+    if (s.trip) Tss = 90 + (100 - s.cw) * 0.4;
+    s.T = lag(s.T, Tss, 60, 1);
+    if (s.T >= 190) s.trip = true;
+    s.L = clamp(s.L + (0.05 * s.F - 0.02 * loops.LIC1201.act) * 0.2, 0, 100);
+    s.D = clamp(s.D + (0.035 * s.F * Math.min(1, s.cond + 0.3) - 0.014 * loops.LIC1202.act) * 0.2 - (reflux - 1) * 0.1, 0, 100);
+    var cool = loops.PIC1301.act * s.cond;
+    var Pss = Math.max(0, 1.5 + (s.F - 20) * 0.05 + (s.T - 160) * 0.01 - (cool - 50) * 0.02);
+    s.P = lag(s.P, Pss, 30, 1);
+    var Ass = 99.7 - Math.abs(s.T - 160) * 0.03 - Math.max(0, s.P - 1.6) * 0.5 - Math.max(0, s.F - 23) * 0.08 - (s.F < 5 ? 0.4 : 0);
+    s.A = lag(s.A, Ass, 90, 1);
+    // what the DCS sees
+    var n = function () { return (Math.random() - 0.5); };
+    s.pv = { F: Math.max(0, s.F + n() * 0.15), T: s.T + n() * 0.3, L: s.stuckLT !== null ? s.stuckLT : s.L + n() * 0.4, D: s.D + n() * 0.4, P: s.P + n() * 0.02, A: s.A + n() * 0.02 };
+    checkAlarms();
+    if (s.t % 2 === 0) sample();
+  }
+
+  // ---------------- alarms
+  var alarms = {}, log = [], firstAlarm = null, firstAck = null;
+  function checkAlarms() {
+    D.ALARMS.forEach(function (a) {
+      var on = a[4](s), cur = alarms[a[0]];
+      if (on && !cur) { alarms[a[0]] = { id: a[0], tag: a[1], msg: a[2], pri: a[3], t: s.t, active: true, ack: false }; if (firstAlarm === null) firstAlarm = s.t; }
+      else if (cur) { if (on) cur.active = true; else { cur.active = false; if (cur.ack) delete alarms[a[0]]; } }
+    });
+  }
+  function ack(id) {
+    var ids = id ? [id] : Object.keys(alarms);
+    ids.forEach(function (k) { var a = alarms[k]; if (!a) return; a.ack = true; if (firstAck === null) firstAck = s.t; if (!a.active) delete alarms[k]; });
+    draw(true);
+  }
+
+  // ---------------- graphic
+  var W = 1200, H = 640;
+  var svg = $('#mimic'), world = $('#mworld');
+  var vp = new TP.Viewport(svg, world, { w: W, h: H }, { min: 0.2, max: 6 });
+  var tvp = new TP.Viewport($('#trend'), $('#tworld'), { w: 900, h: 300 }, { min: 0.3, max: 8 });
+  new TP.Tips();
+  function txt(x, y, t, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.size || 13) + '"' + (o.mid ? ' text-anchor="middle"' : '') + (o.bold ? ' font-weight="700"' : '') + (o.cls ? ' class="' + o.cls + '"' : '') + (o.id ? ' id="' + o.id + '"' : '') + '>' + esc(t) + '</text>'; }
+  function vbox(x, y, key, label, tip) {
+    return '<g class="val" data-loop="' + key + '" tabindex="0" data-tip="' + esc(tip) + '" id="v-' + key + '"><rect x="' + x + '" y="' + y + '" width="104" height="38" rx="4"/>' + txt(x + 6, y + 15, label, { size: 11 }) + txt(x + 98, y + 32, '', { size: 15, bold: true, id: 'n-' + key, cls: 'num' }) + '</g>';
+  }
+  function pipe(d) { return '<path class="pipe" d="' + d + '"/>'; }
+  function valve(x, y, id, label) { return '<g class="valve" id="mv-' + id + '"><path d="M' + (x - 12) + ',' + (y - 8) + ' L' + (x + 12) + ',' + (y + 8) + ' V' + (y - 8) + ' L' + (x - 12) + ',' + (y + 8) + ' Z"/></g>' + txt(x, y + 22, label, { size: 10, mid: true }); }
+  function pumpSym(x, y, id) { return '<g class="pumpbtn" data-pump="' + id + '" tabindex="0" data-tip="' + esc('P-101' + id + ' · click to start or stop') + '"><circle id="pm-' + id + '" cx="' + x + '" cy="' + y + '" r="18"/>' + txt(x, y + 5, id, { mid: true, bold: true }) + '</g>' + txt(x, y + 33, 'P-101' + id, { size: 11, mid: true }); }
+  world.innerHTML =
+    '<rect class="bg" x="0" y="0" width="' + W + '" height="' + H + '"/>' +
+    txt(16, 28, 'UNIT 100 OVERVIEW · Training Plant TP', { size: 17, bold: true }) +
+    pipe('M120,250 H170 M170,250 V220 H222 M170,250 V300 H222 M258,220 H300 V260 M258,300 H300 V260 H372 M396,260 H430 M510,260 H560 V120 H600 V140 M600,360 V420 H700 V270 H760 M790,90 V60 H880 M940,60 H980 V110 M980,170 V210 H1010 M1070,210 H1120 V330 M790,440 V500 H900') +
+    pipe('M1010,210 H1000 V50 H830 V100') +
+    '<path class="util" d="M470,180 V235 M660,200 H630 M660,310 H630"/>' + txt(470, 172, 'Steam', { size: 11, mid: true }) + txt(668, 204, 'CW return', { size: 11 }) + txt(668, 314, 'CW supply', { size: 11 }) +
+    '<path class="eq" d="M40,170 L80,150 L120,170 V330 H40 Z"/>' + txt(80, 350, 'T-101 feed', { mid: true, size: 12 }) +
+    pumpSym(240, 220, 'A') + pumpSym(240, 300, 'B') +
+    valve(384, 260, 'FIC1001', 'FV-1001') +
+    '<rect class="eq" x="430" y="236" width="80" height="48" rx="24"/>' + txt(470, 305, 'E-101', { mid: true, size: 12 }) + valve(470, 205, 'TIC1101', 'TV-1101') +
+    '<g id="xv"><path d="M560,170 l-10,-12 h20 Z M560,170 l-10,12 h20 Z"/></g>' + txt(522, 160, 'XV-1101', { size: 10, mid: true }) +
+    '<rect class="eq" x="570" y="140" width="60" height="220" rx="30"/><rect class="jacket" x="562" y="180" width="76" height="145" rx="8"/>' + txt(600, 380, 'R-101', { mid: true, size: 12 }) +
+    '<rect class="eq" x="760" y="90" width="60" height="350" rx="30"/>' + txt(840, 430, 'C-101', { size: 12 }) +
+    '<rect class="eq" x="880" y="40" width="60" height="40" rx="20"/>' + txt(910, 32, 'E-102', { mid: true, size: 12 }) +
+    '<rect class="eq" x="940" y="110" width="80" height="60" rx="30"/>' + txt(1062, 128, 'V-102', { mid: true, size: 12 }) +
+    '<circle class="eq" cx="1040" cy="210" r="18"/>' + txt(1040, 244, 'P-102', { mid: true, size: 11 }) +
+    '<path class="eq" d="M1080,350 L1120,330 L1160,350 V470 H1080 Z"/>' + txt(1120, 490, 'T-102', { mid: true, size: 12 }) +
+    valve(1120, 270, 'LIC1202', 'LV-1202') + valve(850, 500, 'LIC1201', 'LV-1201') + txt(905, 505, 'Heavies', { size: 11 }) +
+    vbox(300, 196, 'FIC1001', 'FIC-1001 feed', 'Feed flow controller · click for faceplate') +
+    vbox(470, 396, 'TIC1101', 'TIC-1101 reactor', 'Reactor temperature controller · click for faceplate') +
+    vbox(828, 330, 'LIC1201', 'LIC-1201 level', 'Column bottoms level · click for faceplate') +
+    vbox(1040, 96, 'LIC1202', 'LIC-1202 drum', 'Reflux drum level · click for faceplate') +
+    vbox(826, 120, 'PIC1301', 'PIC-1301 press.', 'Column pressure · click for faceplate') +
+    vbox(1060, 510, 'AT', 'AT-1301 purity', 'Product purity analyser') +
+    vbox(668, 238, 'CW', 'CW flow', 'Cooling water to the reactor jacket') +
+    vbox(40, 450, 'AIR', 'Instrument air', 'Air that drives the control valves') +
+    '<g id="sis"><rect x="430" y="452" width="200" height="44" rx="6"/>' + txt(530, 479, '', { mid: true, bold: true, id: 'sistxt' }) + '</g>' +
+    '<g class="gauge" id="gaugebtn" tabindex="0" data-tip="Send the field operator to read the level gauge on the column"><rect x="828" y="376" width="150" height="34" rx="6"/>' + txt(903, 398, 'Read field gauge', { mid: true, size: 12 }) + '</g>' + txt(903, 428, '', { mid: true, id: 'gaugetxt', size: 12 }) +
+    txt(16, 620, 'Fictional plant. Limits and behaviour are illustrative.', { size: 11 });
+
+  function loopVal(k) {
+    if (k === 'AT') return [s.pv.A.toFixed(2) + ' %', ['AAL1301']];
+    if (k === 'CW') return [s.cw.toFixed(0) + ' %', ['FAL1105']];
+    if (k === 'AIR') return [s.air.toFixed(1) + ' barg', ['PAL9001']];
+    var c = loops[k], v = s.pv[c.pv], dec = c.pv === 'P' ? 2 : 1;
+    var al = { FIC1001: ['FAL1001'], TIC1101: ['TAH1101', 'TAHH1101', 'TAL1101'], LIC1201: ['LAH1201', 'LAL1201'], LIC1202: ['LAH1202', 'LAL1202'], PIC1301: ['PAH1301', 'PAHH1301'] }[k];
+    return [v.toFixed(dec) + ' ' + c.unit, al];
+  }
+
+  // ---------------- trends
+  var hist = [];
+  var PENS = [['F', 'Feed flow m³/h', 0, 30, '#1f77b4'], ['T', 'Reactor temp °C', 100, 220, '#d62728'], ['L', 'Column level %', 0, 100, '#2ca02c'], ['P', 'Column pressure barg', 0, 4, '#9467bd'], ['D', 'Drum level %', 0, 100, '#8c564b'], ['A', 'Purity %', 98, 100, '#e377c2'], ['OP', 'FIC-1001 output %', 0, 100, '#7f7f7f']];
+  var shown = { F: 1, T: 1, L: 1, P: 1 };
+  function sample() { hist.push({ t: s.t, F: s.pv.F, T: s.pv.T, L: s.pv.L, P: s.pv.P, D: s.pv.D, A: s.pv.A, OP: loops.FIC1001.op }); if (hist.length > 300) hist.shift(); }
+  function drawTrend() {
+    var h = '<rect class="bg" x="0" y="0" width="900" height="300"/>';
+    for (var g = 0; g <= 4; g++) h += '<line class="grid" x1="40" y1="' + (30 + g * 50) + '" x2="890" y2="' + (30 + g * 50) + '"/>' + txt(4, 34 + g * 50, (100 - g * 25) + ' %', { size: 10 });
+    var t0 = Math.max(0, s.t - 600);
+    for (var m = Math.ceil(t0 / 60); m * 60 <= t0 + 600; m++) { var x = 40 + (m * 60 - t0) / 600 * 850; h += '<line class="grid" x1="' + x + '" y1="30" x2="' + x + '" y2="230"/>' + txt(x, 246, m + ' min', { size: 10, mid: true }); }
+    PENS.forEach(function (p) {
+      if (!shown[p[0]]) return;
+      var pts = hist.filter(function (r) { return r.t >= t0; }).map(function (r) { return (40 + (r.t - t0) / 600 * 850).toFixed(1) + ',' + (230 - clamp((r[p[0]] - p[2]) / (p[3] - p[2]), 0, 1) * 200).toFixed(1); }).join(' ');
+      h += '<polyline fill="none" stroke="' + p[4] + '" stroke-width="2" points="' + pts + '"/>';
+    });
+    $('#tworld').innerHTML = h;
+  }
+  $('#pens').innerHTML = PENS.map(function (p) { return '<label data-tip="Scale ' + p[2] + ' to ' + p[3] + '"><input type="checkbox" data-pen="' + p[0] + '"' + (shown[p[0]] ? ' checked' : '') + '><span style="color:' + p[4] + '">■</span> ' + p[1] + '</label>'; }).join('');
+  $('#pens').addEventListener('change', function (e) { shown[e.target.dataset.pen] = e.target.checked; drawTrend(); });
+
+  // ---------------- faceplate
+  var face = 'FIC1001';
+  function drawFace(full) {
+    var c = loops[face], el = $('#face');
+    if (full || el.dataset.loop !== face) {
+      el.dataset.loop = face;
+      el.innerHTML = '<h3>' + c.tag + ' <span class="muted">moves ' + c.valve + '</span></h3><table class="grid"><tr><th>PV (measured)</th><td id="f-pv"></td></tr><tr><th>SP (target)</th><td id="f-sp"></td></tr><tr><th>OP (output)</th><td id="f-op"></td></tr><tr><th>Mode</th><td id="f-mode"></td></tr></table>' +
+        '<div class="trow"><button id="f-auto" data-tip="The controller moves the valve itself">Auto</button><button id="f-man" data-tip="You set the output by hand">Manual</button></div>' +
+        '<div class="trow"><span>SP</span><button id="sp-d" data-tip="Lower the setpoint">−</button><button id="sp-u" data-tip="Raise the setpoint">+</button></div>' +
+        '<label class="slider">OP <input type="range" id="f-range" min="0" max="100" step="1" data-tip="Output: only in manual"></label>' +
+        '<p class="muted">In real plant work, mode and setpoint changes need the panel operator’s authority.</p>';
+      var stepSp = { F: 1, T: 2, L: 5, D: 5, P: 0.1 }[c.pv];
+      $('#f-auto').onclick = function () { c.auto = true; c.i = c.op; drawFace(); };
+      $('#f-man').onclick = function () { c.auto = false; drawFace(); };
+      $('#sp-u').onclick = function () { c.sp = +(Math.min(c.hi, c.sp + stepSp)).toFixed(2); drawFace(); };
+      $('#sp-d').onclick = function () { c.sp = +(Math.max(c.lo, c.sp - stepSp)).toFixed(2); drawFace(); };
+      $('#f-range').oninput = function () { if (!c.auto) { c.op = +this.value; drawFace(); } };
+    }
+    $('#f-pv').textContent = s.pv[c.pv].toFixed(c.pv === 'P' ? 2 : 1) + ' ' + c.unit;
+    $('#f-sp').textContent = c.sp + ' ' + c.unit;
+    $('#f-op').textContent = c.op.toFixed(0) + ' %';
+    $('#f-mode').textContent = c.auto ? 'AUTO' : 'MANUAL';
+    $('#f-auto').classList.toggle('primary', c.auto); $('#f-man').classList.toggle('primary', !c.auto);
+    $('#f-range').disabled = c.auto; $('#f-range').value = c.op;
+  }
+
+  // ---------------- report
+  function drawReport(msg) {
+    var qs = D.TASKS.filter(function (t) { return t.sc === scen; }), el = $('#report');
+    var sc = D.SCENARIOS.filter(function (x) { return x.id === scen; })[0];
+    if (!qs.length) { el.innerHTML = '<h3>' + esc(sc.name) + '</h3><p>' + esc(sc.brief) + '</p><p class="muted">Choose an exercise at the top, then press Start.</p>'; return; }
+    el.innerHTML = '<h3>' + esc(sc.name) + ' report</h3><p>' + esc(sc.brief) + '</p><form id="rform">' + qs.map(function (t, i) {
+      return '<fieldset><legend>' + (i + 1) + '. ' + esc(t.q.replace(/^\[[^\]]+\] /, '')) + '</legend>' + t.opts.map(function (o, k) { return '<label><input type="radio" name="' + t.id + '" value="' + k + '"> ' + esc(o) + '</label>'; }).join('') + '<div class="fb" id="fb-' + t.id + '"></div></fieldset>';
+    }).join('') + '<button class="primary" type="submit">Check my report</button></form><div id="score" aria-live="polite">' + (msg || '') + '</div>';
+    $('#rform').onsubmit = function (e) {
+      e.preventDefault(); var ok = 0, done = 0;
+      qs.forEach(function (t) {
+        var v = this.querySelector('input[name="' + t.id + '"]:checked'), fb = $('#fb-' + t.id);
+        if (!v) { fb.innerHTML = '<p class="muted">Choose an answer.</p>'; return; }
+        done++; var right = +v.value === t.ans; if (right) ok++;
+        fb.innerHTML = right ? '<p class="ok">Correct. ' + esc(t.why) + '</p>' : '<p class="bad">Not quite. ' + esc(t.why) + '</p>';
+      }, this);
+      if (done < qs.length) return;
+      var ackTxt = firstAlarm === null ? 'No alarm has come in yet.' : firstAck === null ? 'You have not acknowledged an alarm yet.' : 'First alarm acknowledged after ' + (firstAck - firstAlarm) + ' s of plant time.';
+      $('#score').innerHTML = '<p><b>Score: ' + ok + ' of ' + qs.length + '</b><br>' + esc(ackTxt) + '</p>';
+    };
+  }
+
+  // ---------------- drawing loop
+  var lastList = '';
+  function draw(force) {
+    ['FIC1001', 'TIC1101', 'LIC1201', 'LIC1202', 'PIC1301', 'AT', 'CW', 'AIR'].forEach(function (k) {
+      var v = loopVal(k), g = $('#v-' + k);
+      $('#n-' + k).textContent = v[0];
+      var act = v[1].map(function (id) { return alarms[id]; }).filter(function (a) { return a && a.active; });
+      g.classList.toggle('al', act.length > 0); g.classList.toggle('unack', act.some(function (a) { return !a.ack; }));
+    });
+    Object.keys(loops).forEach(function (k) { var v = $('#mv-' + k); if (v) v.classList.toggle('shut', loops[k].act < 3 || (s.trip && (k === 'FIC1001' || k === 'TIC1101'))); });
+    ['A', 'B'].forEach(function (p) { var on = p === 'A' ? s.pumpA : s.pumpB; $('#pm-' + p).setAttribute('class', on ? 'run' : (p === 'A' && s.tripA ? 'tripped' : 'off')); });
+    $('#xv').setAttribute('class', s.trip ? 'shut' : 'open');
+    $('#sis').setAttribute('class', s.trip ? 'tripped' : '');
+    $('#sistxt').textContent = s.trip ? 'SIS I-1101 TRIPPED' : 'SIS I-1101 healthy';
+    $('#gaugetxt').textContent = s.gauge || '';
+    $('#clock').textContent = String(Math.floor(s.t / 60)).padStart(2, '0') + ':' + String(s.t % 60).padStart(2, '0');
+    var list = Object.keys(alarms).map(function (k) { return alarms[k]; }).sort(function (a, b) { return a.pri - b.pri || a.t - b.t; });
+    var sig = list.map(function (a) { return a.id + a.active + a.ack; }).join();
+    $('#acount').textContent = list.filter(function (a) { return !a.ack; }).length || '';
+    if (sig !== lastList || force) {
+      lastList = sig;
+      $('#alist').innerHTML = list.length ? list.map(function (a) {
+        return '<tr class="p' + a.pri + (a.ack ? '' : ' unack') + (a.active ? '' : ' cleared') + '"><td>' + String(Math.floor(a.t / 60)).padStart(2, '0') + ':' + String(a.t % 60).padStart(2, '0') + '</td><td>P' + a.pri + '</td><td><b>' + esc(a.tag) + '</b> ' + esc(a.msg) + (a.active ? '' : ' (cleared)') + '</td><td>' + (a.ack ? 'Ack’d' : '<button data-ack="' + a.id + '">Ack</button>') + '</td></tr>';
+      }).join('') : '<tr><td colspan="4" class="muted">No alarms.</td></tr>';
+    }
+    drawTrend(); drawFace();
+  }
+  function run(n) { for (var i = 0; i < n; i++) step(); draw(); }
+  function setRunning(r) { running = r; $('#go').textContent = r ? 'Pause' : 'Start'; clearInterval(timer); if (r) timer = setInterval(function () { run(speed); }, 1000); }
+
+  // ---------------- wiring
+  function setTab(n) {
+    document.querySelectorAll('.stab').forEach(function (b) { b.classList.toggle('primary', b.dataset.tab === n); b.setAttribute('aria-selected', b.dataset.tab === n); });
+    document.querySelectorAll('.pane').forEach(function (p) { p.hidden = p.id !== n; });
+  }
+  document.querySelectorAll('.stab').forEach(function (b) { b.onclick = function () { setTab(b.dataset.tab); }; });
+  $('#alist').addEventListener('click', function (e) { var b = e.target.closest('[data-ack]'); if (b) ack(b.dataset.ack); });
+  $('#ackall').onclick = function () { ack(); };
+  function mimicAct(target) {
+    var v = target.closest('.val'), p = target.closest('.pumpbtn'), g = target.closest('.gauge');
+    if (v && loops[v.dataset.loop]) { face = v.dataset.loop; setTab('facep'); drawFace(true); }
+    else if (p) {
+      if (p.dataset.pump === 'A') { if (s.pumpA) s.pumpA = false; else if (!s.tripA) s.pumpA = true; }
+      else s.pumpB = !s.pumpB;
+      draw();
+    } else if (g) { s.gauge = 'Field gauge: ' + s.L.toFixed(0) + ' %'; draw(); }
+  }
+  world.addEventListener('click', function (e) { mimicAct(e.target); });
+  world.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mimicAct(e.target); } });
+  var sel = $('#scen');
+  sel.innerHTML = D.SCENARIOS.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('');
+  function load(id) { setRunning(false); reset(id); sel.value = id; drawReport(); drawFace(true); draw(true); setTab(id === 'N' ? 'alarms' : 'report'); }
+  sel.onchange = function () { load(sel.value); };
+  $('#go').onclick = function () { setRunning(!running); };
+  $('#rst').onclick = function () { load(scen); };
+  $('#speed').onchange = function () { speed = +this.value; if (running) setRunning(true); };
+  $('#zin').onclick = function () { vp.zoomAt(1.25); }; $('#zout').onclick = function () { vp.zoomAt(0.8); };
+  $('#zfit').onclick = function () { vp.fit(); }; $('#z100').onclick = function () { vp.actual(); };
+  $('#tin').onclick = function () { tvp.zoomAt(1.25); }; $('#tout').onclick = function () { tvp.zoomAt(0.8); };
+  $('#tfit').onclick = function () { tvp.fit(); }; $('#t100').onclick = function () { tvp.actual(); };
+
+  load('N');
+  requestAnimationFrame(function () { vp.fit(); tvp.fit(); });
+  window.SIM08APP = { load: load, run: run, ack: ack, state: function () { return s; }, loops: function () { return loops; }, alarms: function () { return alarms; } };
+})();
+</script>
+</body>
+</html>

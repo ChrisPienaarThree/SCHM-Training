@@ -1,0 +1,1092 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIM-01 Plant explorer</title>
+<style>
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --ink: #18202b; --muted: #5b6676; --line: #d5dbe3;
+  --accent: #1f5fa8; --accent-ink: #ffffff; --ok: #1d7a3a; --bad: #b3261e; --warn: #9a6700;
+  --sel: #e8590c; --paper: #ffffff; --draw: #1b1f24;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161c; --panel: #1b2129; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2f3843;
+    --accent: #5b9be6; --accent-ink: #0b1220; --ok: #4cc07a; --bad: #ff8a80; --warn: #e3b341; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161c; --panel: #1b2129; --ink: #e6eaf0; --muted: #9aa5b4; --line: #2f3843;
+  --accent: #5b9be6; --accent-ink: #0b1220; --ok: #4cc07a; --bad: #ff8a80; --warn: #e3b341; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 10px; min-height: 36px; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px; }
+select, input[type=search], input[type=text] { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 8px; min-height: 36px; }
+.tip { position: fixed; z-index: 1000; max-width: 300px; padding: 6px 9px; border-radius: 6px; background: #222a35; color: #fff; font-size: 13px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.tip.show { opacity: 1; }
+.tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+.muted { color: var(--muted); }
+.ok { color: var(--ok); } .bad { color: var(--bad); }
+table.grid { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.grid th, table.grid td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+table.grid th { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.zoombar { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; z-index: 5; }
+.zoombar button { min-width: 40px; background: var(--panel); }
+svg.view { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; display: block; width: 100%; height: 100%; }
+svg.view.panning { cursor: grabbing; }
+[hidden] { display: none !important; }
+
+.app { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; height: 100dvh; }
+header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 17px; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 12px; }
+nav #dwgs { display: flex; flex-wrap: wrap; gap: 4px; }
+nav .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+#dwgsel { display: none; }
+#search { flex: 1 1 150px; min-width: 0; max-width: 260px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 8px; padding: 0 8px 8px; min-height: 0; }
+.left { position: relative; min-height: 0; min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+#stage { position: absolute; inset: 0; }
+#zpct { align-self: center; font-size: 12px; color: #444; background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 4px; }
+#tableview { position: absolute; inset: 0; overflow: auto; padding: 8px 12px; background: var(--panel); }
+#tableview table { min-width: 640px; }
+tr.go { cursor: pointer; } tr.go:hover td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+aside { min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.stabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
+.stabs button { flex: 1; }
+.pane { overflow: auto; padding: 8px 12px; flex: 1; min-height: 0; }
+.pane h3 { margin: 4px 0 8px; font-size: 16px; overflow-wrap: anywhere; }
+.pane th { width: 38%; }
+.opts label { display: flex; gap: 8px; padding: 5px 0; align-items: center; }
+.trow { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
+.tlist { padding-left: 22px; font-size: 13px; }
+.tlist li.ok::marker { color: var(--ok); content: "✓ "; } .tlist li.bad::marker { color: var(--bad); content: "✗ "; }
+.tlist li.cur button { font-weight: 700; }
+button.linkish { border: 0; background: none; padding: 2px; text-align: left; min-height: 28px; }
+/* drawing (always on white paper) */
+#world { color: var(--draw); font-family: Arial, Helvetica, sans-serif; }
+#world * { stroke: var(--draw); }
+#world text { stroke: none; fill: var(--draw); }
+#world text[fill] { stroke: none; }
+#world text[fill="#1d3f75"] { fill: #1d3f75; } #world text[fill="#3b5b8c"] { fill: #3b5b8c; } #world text[fill="#55554f"] { fill: #55554f; }
+#world { fill: none; }
+#world .pf, #world .shape > rect, #world .shape > path, #world .shape > circle, #world .shape > polygon { fill: #fff; }
+#world .solid { fill: var(--draw); }
+#world [stroke="none"], #world .it.sel [stroke="none"] { stroke: none; }
+#world .paper { fill: #fff; stroke: none; }
+#world .shape, #world line, #world polyline { stroke-width: 1.8; }
+#world .hit { stroke: transparent !important; }
+#world .it { cursor: pointer; outline: none; }
+#world .it:hover .seg, #world .it:hover .shape *, #world .it:focus-visible .seg, #world .it:focus-visible .shape * { stroke: #1f5fa8; }
+#world .it.sel .seg, #world .it.sel .shape *, #world .it.sel > rect, #world .it.sel > g > line, #world .it.sel > path { stroke: var(--sel); }
+#world .it.sel .seg { stroke-width: 5; }
+#world .it.sel .shape * { stroke-width: 3.2; }
+#world .it.sel text { fill: var(--sel); }
+@media (max-width: 860px) {
+  .app { height: auto; min-height: 100dvh; display: block; }
+  nav #dwgs { display: none; }
+  #dwgsel { display: block; flex: 1 1 180px; min-width: 0; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  .left { height: 62vh; }
+  aside { min-height: 320px; }
+  .pane { overflow: visible; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>SIM-01 Plant explorer · Training Plant TP</h1>
+    <span class="tag">Fictional plant · illustrative data</span>
+    <span class="muted" style="font-size:13px">Wheel or pinch to zoom · drag to move · double-click to fit</span>
+  </header>
+  <nav aria-label="Drawings">
+    <div id="dwgs"></div>
+    <select id="dwgsel" aria-label="Choose drawing"></select>
+    <span class="sep"></span>
+    <button data-table="lines" data-tip="Every line with design data">Line list</button>
+    <button data-table="eq" data-tip="All equipment">Equipment</button>
+    <button data-table="inst" data-tip="All instruments">Instruments</button>
+    <button data-table="classes" data-tip="Pipe class materials and ratings">Pipe classes</button>
+    <input id="search" type="search" list="tags" placeholder="Find tag or line…" aria-label="Find a tag or line number" data-tip="Type a tag (FV-1001) or line number and press Enter">
+    <datalist id="tags"></datalist>
+  </nav>
+  <main>
+    <div class="left">
+      <div id="stage">
+        <svg id="view" class="view" role="application" aria-label="Plant drawing"><g id="world"></g></svg>
+        <div class="zoombar">
+          <span id="zpct">100%</span>
+          <button id="zout" data-tip="Zoom out" aria-label="Zoom out">−</button>
+          <button id="zin" data-tip="Zoom in" aria-label="Zoom in">+</button>
+          <button id="zfit" data-tip="Show the whole drawing">Fit</button>
+          <button id="z100" data-tip="Actual size">100%</button>
+        </div>
+      </div>
+      <div id="tableview" hidden></div>
+    </div>
+    <aside>
+      <div class="stabs" role="tablist">
+        <button class="stab" role="tab" data-tab="tasks" data-tip="Practice tasks, checked for you">Tasks</button>
+        <button class="stab" role="tab" data-tab="detail" data-tip="Facts about the item you clicked">Details</button>
+        <button class="stab" role="tab" data-tab="codes" data-tip="What the codes on the drawings mean">Codes</button>
+      </div>
+      <div class="pane" id="tasks"></div>
+      <div class="pane" id="detail" hidden><p class="muted">Click a line, valve, instrument, building or piece of equipment on the drawing.</p></div>
+      <div class="pane" id="codes" hidden></div>
+    </aside>
+  </main>
+</div>
+<script>/* Shared by all the simulators: zoom/pan viewport, hover tips, safe storage. */
+(function () {
+  'use strict';
+
+  // Zoom/pan for an <svg> holding one <g> "world". Wheel zooms around the cursor,
+  // drag pans, double-click fits, two-finger pinch zooms, one-finger swipe pans.
+  function Viewport(svg, world, size, opts) {
+    opts = opts || {};
+    var s = 1, tx = 0, ty = 0, W = size.w, H = size.h;
+    var minS = opts.min || 0.1, maxS = opts.max || 8;
+    var pts = new Map(), start = null, pinch = null;
+    var self = this;
+    this.moved = false; // true right after a drag, so callers can ignore the click
+
+    function apply() {
+      world.setAttribute('transform', 'translate(' + tx + ',' + ty + ') scale(' + s + ')');
+      if (opts.onChange) opts.onChange(s);
+    }
+    function rect() { return svg.getBoundingClientRect(); }
+    function local(e) { var r = rect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+    function clamp(v) { return Math.max(minS, Math.min(maxS, v)); }
+
+    this.zoomAt = function (f, p) {
+      var r = rect(); p = p || { x: r.width / 2, y: r.height / 2 };
+      var ns = clamp(s * f), k = ns / s;
+      tx = p.x - (p.x - tx) * k; ty = p.y - (p.y - ty) * k; s = ns; apply();
+    };
+    this.fit = function (box) {
+      var r = rect(); box = box || { x: 0, y: 0, w: W, h: H };
+      if (!r.width || !r.height) return;
+      s = clamp(Math.min(r.width / box.w, r.height / box.h) * 0.96);
+      tx = (r.width - box.w * s) / 2 - box.x * s; ty = (r.height - box.h * s) / 2 - box.y * s; apply();
+    };
+    this.actual = function () { var r = rect(); var c = self.toWorld(r.width / 2, r.height / 2); s = 1; tx = r.width / 2 - c.x; ty = r.height / 2 - c.y; apply(); };
+    this.focus = function (box, minScale) {
+      var r = rect(); var ns = clamp(Math.max(minScale || 1.4, Math.min(r.width / (box.w + 200), r.height / (box.h + 200))));
+      s = Math.min(ns, 2.5); tx = r.width / 2 - (box.x + box.w / 2) * s; ty = r.height / 2 - (box.y + box.h / 2) * s; apply();
+    };
+    this.toWorld = function (x, y) { return { x: (x - tx) / s, y: (y - ty) / s }; };
+    this.setSize = function (w, h) { W = w; H = h; };
+    this.scale = function () { return s; };
+
+    svg.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      self.zoomAt(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), local(e));
+    }, { passive: false });
+    svg.addEventListener('dblclick', function (e) { e.preventDefault(); self.fit(); });
+    svg.addEventListener('pointerdown', function (e) {
+      if (e.button !== undefined && e.button > 0) return;
+      pts.set(e.pointerId, local(e));
+      self.moved = false;
+      if (pts.size === 1) start = { p: local(e), tx: tx, ty: ty };
+      if (pts.size === 2) {
+        var a = Array.from(pts.values());
+        pinch = { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), s: s };
+      }
+    });
+    svg.addEventListener('pointermove', function (e) {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, local(e));
+      if (pts.size === 2 && pinch) {
+        var a = Array.from(pts.values()); var d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+        var mid = { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+        self.zoomAt(pinch.s * d / pinch.d / s, mid); self.moved = true; return;
+      }
+      if (!start) return;
+      var p = local(e), dx = p.x - start.p.x, dy = p.y - start.p.y;
+      if (!self.moved && Math.hypot(dx, dy) < 5) return;
+      if (!self.moved) { self.moved = true; try { svg.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } }
+      svg.classList.add('panning');
+      tx = start.tx + dx; ty = start.ty + dy; apply();
+    });
+    function end(e) {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) { start = null; svg.classList.remove('panning'); }
+    }
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    // After a drag the browser still fires click; swallow it once.
+    svg.addEventListener('click', function (e) { if (self.moved) { e.stopPropagation(); e.preventDefault(); self.moved = false; } }, true);
+    window.addEventListener('resize', function () { self.fit(); });
+  }
+
+  // Hover tips on any element with data-tip, after 0.4 s.
+  function Tips() {
+    var box = document.createElement('div'); box.className = 'tip'; box.setAttribute('role', 'tooltip');
+    document.body.appendChild(box);
+    var timer = null, cur = null, last = { x: 0, y: 0 };
+    function hide() { clearTimeout(timer); timer = null; box.classList.remove('show'); cur = null; }
+    function place() {
+      var r = box.getBoundingClientRect(), x = last.x + 14, y = last.y + 16;
+      if (x + r.width > innerWidth - 8) x = last.x - r.width - 10;
+      if (y + r.height > innerHeight - 8) y = last.y - r.height - 12;
+      box.style.left = Math.max(4, x) + 'px'; box.style.top = Math.max(4, y) + 'px';
+    }
+    document.addEventListener('pointermove', function (e) {
+      last = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'touch') return;
+      var t = e.target.closest && e.target.closest('[data-tip]');
+      if (t !== cur) {
+        hide(); cur = t;
+        if (t) timer = setTimeout(function () { box.textContent = t.getAttribute('data-tip'); box.classList.add('show'); place(); }, 400);
+      } else if (box.classList.contains('show')) place();
+    });
+    document.addEventListener('pointerdown', hide);
+    document.addEventListener('scroll', hide, true);
+  }
+
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  };
+
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  window.TP = { Viewport: Viewport, Tips: Tips, store: store, esc: esc };
+})();
+</script>
+<script>/* SIM-01 data: Training Plant TP drawings. Fictional plant; all values illustrative.
+   World units: each drawing is 1600 x 1000. */
+(function () {
+  'use strict';
+
+  var CODES = {
+    service: { P: 'Process', CWS: 'Cooling water supply', CWR: 'Cooling water return', LS: 'Low-pressure steam',
+      CD: 'Steam condensate', N: 'Nitrogen', FL: 'Flare (relief gas)', PCW: 'Pellet cooling water', PT: 'Pneumatic transfer (pellets in air or nitrogen)' },
+    insulation: { N: 'No insulation', H: 'Heat conservation (keeps heat in)', P: 'Personnel protection (stops burns)',
+      T: 'Steam traced and insulated (keeps the line hot)' },
+    dn: { '1/2': 15, '1': 25, '1-1/2': 40, '2': 50, '3': 80, '4': 100, '6': 150, '8': 200 }
+  };
+  var CLASSES = {
+    A1A: { material: 'Carbon steel', rating: 'Class 150 flanges', ca: '1.5 mm', use: 'General process and utility lines at low pressure' },
+    B1A: { material: 'Carbon steel', rating: 'Class 300 flanges', ca: '3 mm', use: 'Hotter or higher-pressure process and steam lines' },
+    C1A: { material: 'Carbon steel, internally lined', rating: 'Class 150 flanges', ca: '1.5 mm', use: 'Cooling water. Buried sections are coated and wrapped' },
+    S1A: { material: 'Stainless steel 316L', rating: 'Class 150 flanges', ca: '0 mm', use: 'Product and monomer lines where rust would spoil quality' }
+  };
+
+  function parseLine(no) {
+    var m = /^([\d\-\/]+)"-([A-Z]+)-(\d+)-([A-Z]\d[A-Z])-([A-Z])$/.exec(no);
+    if (!m) return null;
+    return { size: m[1], service: m[2], number: m[3], cls: m[4], ins: m[5] };
+  }
+
+  // ---------- builder
+  function D(id, title, unit) { this.id = id; this.title = title; this.unit = unit; this.items = []; this.kind = 'pid'; }
+  D.prototype.add = function (o) { o.dwg = this.id; this.items.push(o); return this; };
+  D.prototype.eq = function (id, type, x, y, w, h, name, data) { return this.add({ k: 'eq', id: id, type: type, x: x, y: y, w: w, h: h, name: name, data: data || {} }); };
+  D.prototype.line = function (id, no, pts, o) { o = o || {}; o.k = 'line'; o.id = id; o.no = no; o.pts = pts; return this.add(o); };
+  D.prototype.v = function (id, type, x, y, rot, o) { o = o || {}; o.k = 'valve'; o.id = id; o.type = type; o.x = x; o.y = y; o.rot = rot || 0; return this.add(o); };
+  D.prototype.i = function (id, x, y, loc, conn, o) { o = o || {}; o.k = 'inst'; o.id = id; o.x = x; o.y = y; o.loc = loc; o.conn = conn; return this.add(o); };
+  D.prototype.sig = function (pts) { return this.add({ k: 'sig', pts: pts }); };
+  D.prototype.bldg = function (id, x, y, w, h, name, o) { o = o || {}; o.k = 'bldg'; o.id = id; o.x = x; o.y = y; o.w = w; o.h = h; o.name = name; return this.add(o); };
+  D.prototype.bl = function (id, x, y, w, h, name) { return this.add({ k: 'bl', id: id, x: x, y: y, w: w, h: h, name: name }); };
+  D.prototype.wall = function (x, y, rot) { return this.add({ k: 'wall', x: x, y: y, rot: rot || 0 }); };
+  D.prototype.ugm = function (x, y, t, rot) { return this.add({ k: 'ugm', x: x, y: y, t: t, rot: rot || 0 }); };
+  D.prototype.sb = function (id, x, y, a, b, rot) { return this.add({ k: 'sb', id: id, x: x, y: y, a: a, b: b, rot: rot || 0 }); };
+  D.prototype.off = function (id, x, y, dir, text, go) { return this.add({ k: 'off', id: id, x: x, y: y, dir: dir, text: text, go: go }); };
+  D.prototype.txt = function (x, y, t, o) { o = o || {}; o.k = 'txt'; o.x = x; o.y = y; o.t = t; return this.add(o); };
+  D.prototype.road = function (id, x, y, w, h, name) { return this.add({ k: 'road', id: id, x: x, y: y, w: w, h: h, name: name }); };
+  D.prototype.sp = function (id, x, y, o) { o = o || {}; o.k = 'sp'; o.id = id; o.x = x; o.y = y; return this.add(o); };
+  D.prototype.fe = function (x, y, rot) { return this.add({ k: 'fe', x: x, y: y, rot: rot || 0 }); };
+  D.prototype.trap = function (x, y) { return this.add({ k: 'trap', x: x, y: y }); };
+
+  var dw = [];
+
+  // =============== P&ID 100-01 Feed and reaction
+  var a = new D('P100-01', 'P&ID 100-01 Feed and reaction', 'Unit 100');
+  a.bldg('B-110', 330, 470, 370, 340, 'PUMP HOUSE B-110 (INDOOR)', { info: 'Pump house with roof and walls. Feed pumps P-101A/B are inside. Gas detection and ventilation fitted.' })
+   .eq('T-101', 'tank', 80, 330, 170, 300, 'Feed tank', { Service: 'Feed storage', Type: 'Cone-roof atmospheric tank with nitrogen blanket', Capacity: '400 m³', 'Design pressure': '+50 / −5 mbar(g)', 'Design temperature': '60 °C', Material: 'Carbon steel', Location: 'Outdoor' })
+   .eq('P-101A', 'pump', 500, 620, 24, 24, 'Feed pump (duty)', { Type: 'Centrifugal, horizontal', 'Rated flow': '25 m³/h', 'Rated head': '62 m', Motor: '15 kW', Seal: 'Single mechanical seal', Location: 'Indoor, pump house B-110' })
+   .eq('P-101B', 'pump', 500, 740, 24, 24, 'Feed pump (standby)', { Type: 'Centrifugal, horizontal', 'Rated flow': '25 m³/h', 'Rated head': '62 m', Motor: '15 kW', Seal: 'Single mechanical seal', Location: 'Indoor, pump house B-110' })
+   .eq('E-101', 'hx', 1080, 515, 170, 50, 'Feed preheater', { Type: 'Shell and tube. Feed in tubes, steam in shell', Duty: '450 kW', 'Design pressure (tube/shell)': '30 / 6 barg', 'Design temperature': '200 °C', Material: 'Carbon steel', Location: 'Outdoor' })
+   .eq('R-101', 'reactor', 1300, 200, 120, 260, 'Reactor', { Type: 'Jacketed stirred reactor with catalyst', Volume: '12 m³', 'Design pressure': '10 barg', 'Design temperature': '220 °C', 'Normal operating': '6 barg, 160 °C', Material: 'Carbon steel, stainless lining', Location: 'Outdoor' })
+   // suction
+   .line('L-1000', '4"-P-1000-A1A-N', [[250, 620], [476, 620]], { from: 'T-101', to: 'P-101A suction', fluid: 'Feed liquid', dp: 3.5, dt: 60, tp: 5.3, loc: 'Outdoor and indoor', lbl: [270, 610] })
+   .line('L-1000B', '4"-P-1000-A1A-N', [[400, 620], [400, 740], [476, 740]], { from: 'Suction header', to: 'P-101B suction', fluid: 'Feed liquid', dp: 3.5, dt: 60, tp: 5.3, loc: 'Indoor', lbl: null })
+   .wall(330, 620, 0)
+   .v('HV-1001A', 'gate', 440, 620, 0, { pos: 'NO', size: '4"', desc: 'Suction isolation P-101A' })
+   .v('HV-1001B', 'gate', 440, 740, 0, { pos: 'NO', size: '4"', desc: 'Suction isolation P-101B' })
+   // discharges
+   .line('L-1001A', '3"-P-1001-A1A-N', [[500, 596], [500, 540], [600, 540]], { from: 'P-101A discharge', to: 'Discharge header', fluid: 'Feed liquid', dp: 9, dt: 60, tp: 13.5, loc: 'Indoor', lbl: null })
+   .line('L-1001B', '3"-P-1001-A1A-N', [[500, 716], [500, 680], [600, 680], [600, 540]], { from: 'P-101B discharge', to: 'Discharge header', fluid: 'Feed liquid', dp: 9, dt: 60, tp: 13.5, loc: 'Indoor', lbl: null })
+   .v('NRV-1001A', 'check', 500, 574, 270, { size: '3"', desc: 'Non-return valve P-101A. Stops back-flow through the standby pump' })
+   .v('HV-1002A', 'gate', 550, 540, 0, { pos: 'NO', size: '3"', desc: 'Discharge isolation P-101A' })
+   .v('NRV-1001B', 'check', 500, 698, 270, { size: '3"', desc: 'Non-return valve P-101B' })
+   .v('HV-1002B', 'gate', 550, 680, 0, { pos: 'NO', size: '3"', desc: 'Discharge isolation P-101B' })
+   .line('L-1001', '3"-P-1001-A1A-N', [[600, 540], [840, 540]], { from: 'P-101A/B', to: 'FV-1001 control station', fluid: 'Feed liquid', dp: 9, dt: 60, tp: 13.5, loc: 'Indoor and outdoor', lbl: [610, 530] })
+   .wall(700, 540, 0)
+   .i('PI-1002', 640, 495, 'field', [640, 540], { desc: 'Pump discharge pressure gauge', range: '0–16 barg' })
+   .fe(770, 540, 0)
+   .i('FT-1001', 770, 470, 'field', [770, 540], { desc: 'Feed flow transmitter (orifice plate FE-1001)', range: '0–30 m³/h', signal: '4–20 mA HART' })
+   .i('FIC-1001', 900, 460, 'dcs', null, { desc: 'Feed flow controller in the DCS. Moves FV-1001', range: '0–30 m³/h' })
+   .sig([[792, 470], [878, 465]]).sig([[900, 482], [900, 520]])
+   .v('HV-1003', 'gate', 840, 540, 0, { pos: 'NO', size: '3"', desc: 'Upstream block valve, control station' })
+   .v('FV-1001', 'control', 900, 540, 0, { fail: 'FC', size: '2"', desc: 'Feed flow control valve. Closes if air or signal is lost (fail closed)' })
+   .v('HV-1004', 'gate', 960, 540, 0, { pos: 'NO', size: '2"', desc: 'Downstream block valve, control station' })
+   .line('L-1001BP', '3"-P-1001-A1A-N', [[820, 540], [820, 610], [980, 610], [980, 540]], { from: 'Upstream of FV-1001', to: 'Downstream of FV-1001', fluid: 'Feed liquid (bypass)', dp: 9, dt: 60, tp: 13.5, loc: 'Outdoor', lbl: null })
+   .v('HV-1005', 'globe', 900, 610, 0, { pos: 'NC', size: '2"', desc: 'Bypass globe valve. Normally closed. Used by hand only when FV-1001 is out of service' })
+   .sb('SB-1001', 995, 540, 'A1A', 'B1A', 0)
+   .line('L-1002', '2"-P-1002-B1A-H', [[980, 540], [1080, 540]], { from: 'FV-1001 control station', to: 'E-101 tube inlet', fluid: 'Feed liquid', dp: 9, dt: 180, tp: 13.5, loc: 'Outdoor', lbl: [1000, 575] })
+   // steam and condensate
+   .off('OP-LS1', 1120, 300, 'in', 'LS from 300-01')
+   .line('L-1101', '2"-LS-1101-B1A-H', [[1120, 315], [1120, 515]], { from: 'LS header (utilities)', to: 'E-101 shell', fluid: 'Low-pressure steam', dp: 6, dt: 200, tp: 9, loc: 'Outdoor', lbl: [1130, 360], lrot: 90 })
+   .v('TV-1101', 'control', 1120, 450, 90, { fail: 'FC', size: '1-1/2"', desc: 'Steam control valve to E-101. Fail closed' })
+   .line('L-1102', '1"-CD-1102-B1A-P', [[1210, 565], [1210, 680]], { from: 'E-101 shell', to: 'Condensate return', fluid: 'Steam condensate', dp: 6, dt: 165, tp: 9, loc: 'Outdoor', lbl: [1220, 610], lrot: 90 })
+   .trap(1210, 640)
+   .off('OP-CD1', 1210, 695, 'out', 'CD return 300-02')
+   // heater outlet to reactor
+   .line('L-1003', '2"-P-1003-B1A-H', [[1250, 540], [1290, 540], [1290, 160], [1340, 160], [1340, 200]], { from: 'E-101 tube outlet', to: 'R-101 top inlet', fluid: 'Hot feed', dp: 9, dt: 180, tp: 13.5, loc: 'Outdoor', lbl: [1180, 150] })
+   .v('XV-1101', 'xv', 1290, 260, 90, { fail: 'FC', size: '2"', desc: 'SIS shut-off valve on reactor feed. Closes on very high reactor temperature (I-1101)' })
+   .i('TZT-1102', 1220, 440, 'sis', [1300, 440], { desc: 'SIS reactor temperature. Trip at 190 °C closes XV-1101 (I-1101)', range: '0–250 °C' })
+   .sig([[1220, 418], [1220, 260], [1272, 260]])
+   .txt(640, 240, 'I-1101: TZHH-1102 closes XV-1101', { size: 13 })
+   // reactor relief
+   .line('L-1104', '3"-FL-1104-A1A-N', [[1390, 200], [1390, 120], [1560, 120]], { from: 'R-101 relief', to: 'Flare header', fluid: 'Relief gas', dp: 3.5, dt: 220, tp: 5.3, loc: 'Outdoor', lbl: [1420, 110] })
+   .v('HV-1104', 'gate', 1390, 175, 90, { pos: 'LO', size: '3"', desc: 'Block valve under PSV-1101. Locked open (LO): it must never be closed while the reactor is in service' })
+   .v('PSV-1101', 'psv', 1390, 135, 0, { size: '2" x 3"', set: '10 barg', desc: 'Relief valve protecting R-101. Set at 10 barg, relieves to flare' })
+   .off('OP-FL1', 1565, 120, 'out', 'To flare 400-01')
+   // reactor outlet
+   .line('L-1004', '2"-P-1004-B1A-H', [[1360, 460], [1360, 720], [1560, 720]], { from: 'R-101 bottom', to: 'C-101 (P&ID 100-02)', fluid: 'Reactor product', dp: 10, dt: 220, tp: 15, loc: 'Outdoor', lbl: [1390, 712] })
+   .sp('SC-1004', 1360, 640, { desc: 'Sample point, reactor product. Closed-loop sample cooler. Wear gloves and face shield' })
+   .off('OP-1004', 1565, 720, 'out', 'To C-101, P&ID 100-02', 'P100-02')
+   // cooling water (buried supply)
+   .off('OP-CWS1', 1565, 600, 'in', 'CWS from CT-01')
+   .line('L-1105', '4"-CWS-1105-C1A-N', [[1560, 600], [1480, 600], [1460, 600], [1460, 420], [1420, 420]], { from: 'Cooling water main (buried)', to: 'R-101 jacket inlet', fluid: 'Cooling water', dp: 6, dt: 45, tp: 9, loc: 'Outdoor', ug: [0], lbl: [1470, 628] })
+   .ugm(1480, 600, 'AG', 0)
+   .line('L-1106', '4"-CWR-1106-C1A-N', [[1420, 240], [1560, 240]], { from: 'R-101 jacket outlet', to: 'Cooling water return', fluid: 'Cooling water', dp: 6, dt: 60, tp: 9, loc: 'Outdoor', lbl: [1440, 232] })
+   .off('OP-CWR1', 1565, 240, 'out', 'CWR to CT-01')
+   .i('TT-1101', 1500, 340, 'field', [1420, 340], { desc: 'Reactor temperature transmitter', range: '0–250 °C', signal: '4–20 mA HART' })
+   .i('TIC-1101', 1500, 410, 'dcs', null, { desc: 'Reactor temperature controller. Sets steam to E-101 through TV-1101' })
+   .sig([[1500, 362], [1500, 388]]).sig([[1522, 410], [1590, 410], [1590, 70], [1060, 70], [1060, 450], [1102, 450]])
+   // tank instruments and nitrogen blanket
+   .i('LT-1001', 290, 400, 'field', [250, 400], { desc: 'Tank level transmitter (radar). Low-level alarm LAL-1001 on the DCS stops the pumps running dry', range: '0–12 m' })
+   .off('OP-N1', 40, 240, 'in', 'N2 from 300-03')
+   .line('L-1103', '1"-N-1103-A1A-N', [[45, 240], [165, 240], [165, 330]], { from: 'Nitrogen header', to: 'T-101 roof', fluid: 'Nitrogen', dp: 6, dt: 50, tp: 9, loc: 'Outdoor', lbl: [180, 236] })
+   .v('PCV-1103', 'control', 110, 240, 0, { fail: 'self', size: '1"', desc: 'Self-acting blanket regulator. Keeps a little nitrogen pressure above the liquid so no air gets in' })
+   .line('L-1107', '2"-P-1107-A1A-N', [[90, 630], [90, 700]], { from: 'T-101 drain', to: 'Closed drain', fluid: 'Feed liquid (drain)', dp: 3.5, dt: 60, tp: 5.3, loc: 'Outdoor', lbl: [100, 700] })
+   .v('HV-1107', 'gate', 90, 660, 90, { pos: 'NC', size: '2"', desc: 'Tank drain valve. Normally closed' })
+   .off('OP-CDR1', 90, 715, 'out', 'Closed drain')
+   .txt(30, 40, 'NOTES', { size: 13, bold: true })
+   .txt(30, 60, '1. Line sizes in inches (NPS). Line number = size-service-number-class-insulation.', { size: 12 })
+   .txt(30, 78, '2. Pipe classes: see pipe class sheet. Codes: see legend sheet.', { size: 12 })
+   .txt(30, 96, '3. Training drawing. Fictional plant. All data illustrative.', { size: 12 });
+  dw.push(a);
+
+  // =============== P&ID 100-02 Distillation and product
+  var b = new D('P100-02', 'P&ID 100-02 Distillation and product', 'Unit 100');
+  b.off('OP-1004IN', 40, 560, 'in', 'From R-101, P&ID 100-01', 'P100-01')
+   .line('L-1004b', '2"-P-1004-B1A-H', [[45, 560], [300, 560]], { from: 'R-101 (P&ID 100-01)', to: 'C-101 feed tray', fluid: 'Reactor product', dp: 10, dt: 220, tp: 15, loc: 'Outdoor', lbl: [70, 550] })
+   .eq('C-101', 'column', 300, 150, 100, 650, 'Product column', { Type: 'Trayed distillation column, 30 trays', 'Design pressure': '3.5 barg', 'Design temperature': '200 °C', Material: 'Carbon steel', Location: 'Outdoor' })
+   .line('L-1201', '6"-P-1201-B1A-N', [[350, 150], [350, 100], [620, 100]], { from: 'C-101 top', to: 'E-102 condenser', fluid: 'Overhead vapour', dp: 3.5, dt: 150, tp: 5.3, loc: 'Outdoor', lbl: [460, 92] })
+   .eq('E-102', 'hx', 620, 75, 160, 50, 'Overhead condenser', { Type: 'Shell and tube. Vapour in shell, cooling water in tubes', Duty: '600 kW', Material: 'Carbon steel', Location: 'Outdoor' })
+   .line('L-1203', '3"-CWS-1203-C1A-N', [[650, 200], [650, 125]], { from: 'Cooling water main', to: 'E-102', fluid: 'Cooling water', dp: 6, dt: 45, tp: 9, loc: 'Outdoor', lbl: null })
+   .line('L-1204', '3"-CWR-1204-C1A-N', [[750, 125], [750, 200]], { from: 'E-102', to: 'Cooling water return', fluid: 'Cooling water', dp: 6, dt: 60, tp: 9, loc: 'Outdoor', lbl: null })
+   .off('OP-CWS2', 650, 215, 'in', 'CWS').off('OP-CWR2', 750, 215, 'out', 'CWR')
+   .line('L-1202', '3"-P-1202-A1A-N', [[780, 100], [860, 100], [860, 200]], { from: 'E-102', to: 'V-102', fluid: 'Condensed product', dp: 3.5, dt: 60, tp: 5.3, loc: 'Outdoor', lbl: [790, 92] })
+   .eq('V-102', 'drum', 820, 200, 180, 60, 'Reflux drum', { Type: 'Horizontal drum', Volume: '6 m³', 'Design pressure': '3.5 barg', Material: 'Carbon steel', Location: 'Outdoor' })
+   .line('L-1205', '3"-P-1205-A1A-N', [[910, 260], [910, 360], [956, 360]], { from: 'V-102', to: 'P-102 suction', fluid: 'Liquid product', dp: 3.5, dt: 60, tp: 5.3, loc: 'Outdoor', lbl: [920, 300], lrot: 90 })
+   .eq('P-102', 'pump', 980, 360, 24, 24, 'Reflux and product pump', { Type: 'Centrifugal', 'Rated flow': '30 m³/h', 'Rated head': '55 m', Motor: '11 kW', Location: 'Outdoor' })
+   .line('L-1206', '2"-P-1206-A1A-N', [[980, 336], [980, 310], [1100, 310], [1100, 40], [450, 40], [450, 180], [400, 180]], { from: 'P-102', to: 'C-101 top tray (reflux)', fluid: 'Reflux', dp: 7, dt: 60, tp: 10.5, loc: 'Outdoor', lbl: [700, 32] })
+   .v('FV-1206', 'control', 1100, 200, 90, { fail: 'FO', size: '1-1/2"', desc: 'Reflux flow control valve. Fail open: keeps cooling the column top if air is lost' })
+   .i('FT-1206', 1160, 250, 'field', [1100, 250], { desc: 'Reflux flow transmitter', range: '0–25 m³/h' })
+   .i('FIC-1206', 1160, 180, 'dcs', null, { desc: 'Reflux flow controller' })
+   .sig([[1160, 228], [1160, 202]]).sig([[1138, 180], [1118, 200]])
+   .line('L-1207', '2"-P-1207-A1A-N', [[1100, 310], [1210, 310], [1210, 560], [1350, 560], [1380, 560]], { from: 'P-102 discharge', to: 'T-102 (tank farm)', fluid: 'Liquid product', dp: 7, dt: 60, tp: 10.5, loc: 'Outdoor', ug: [2], lbl: [1120, 302] })
+   .ugm(1210, 560, 'UG', 0).ugm(1350, 560, 'AG', 0)
+   .road('R-2', 1255, 470, 45, 180, 'ROAD R-2')
+   .v('LV-1202', 'control', 1160, 310, 0, { fail: 'FC', size: '1-1/2"', desc: 'Product valve. Controls reflux drum level. Fail closed' })
+   .i('LT-1202', 1040, 180, 'field', [1000, 215], { desc: 'Reflux drum level transmitter', range: '0–100 %' })
+   .i('LIC-1202', 1040, 120, 'dcs', null, { desc: 'Reflux drum level controller. Moves LV-1202' })
+   .sig([[1040, 158], [1040, 142]]).sig([[1062, 120], [1190, 120], [1190, 290], [1160, 290]])
+   .sp('SC-1301', 1150, 310, { desc: 'Product sample point for purity (lab check of analyser AT-1301)' })
+   .bldg('AH-120', 1232, 330, 90, 70, 'AH-120', { info: 'Analyser shelter (indoor). Houses AT-1301. Ventilated, with gas detection.' })
+   .line('L-1214', '1/2"-P-1214-S1A-N', [[1210, 365], [1285, 365]], { from: 'Product line', to: 'AT-1301 analyser', fluid: 'Sample', dp: 7, dt: 60, tp: 10.5, loc: 'Outdoor and indoor', lbl: null })
+   .wall(1232, 365, 0)
+   .i('AT-1301', 1290, 365, 'field', null, { desc: 'Product purity analyser (online). Alarm if purity falls below 99.5 %', range: '98–100 %' })
+   .sb('SB-1210', 1185, 420, 'A1A', 'S1A', 0)
+   .line('L-1210', '1"-P-1210-S1A-N', [[1210, 420], [1150, 420], [1150, 820], [1560, 820]], { from: 'Product line', to: 'Unit 200 (P&ID 200-01)', fluid: 'Liquid product (monomer feed)', dp: 7, dt: 60, tp: 10.5, loc: 'Outdoor', lbl: [1300, 812] })
+   .v('HV-1210', 'gate', 1150, 700, 90, { pos: 'NO', size: '1"', desc: 'Isolation valve, feed to Unit 200' })
+   .off('OP-1210', 1565, 820, 'out', 'To Unit 200, P&ID 200-01', 'P200-01')
+   .bl('BL-TF', 1340, 260, 245, 430, 'TANK FARM BATTERY LIMIT')
+   .eq('T-102', 'tank', 1390, 320, 150, 260, 'Product tank', { Type: 'Cone-roof tank, nitrogen blanket', Capacity: '600 m³', 'Design pressure': '+50 / −5 mbar(g)', Material: 'Carbon steel', Location: 'Outdoor, tank farm' })
+   .txt(1352, 548, 'TI-07', { size: 11 })
+   // bottoms and reboiler
+   .line('L-1211', '2"-P-1211-B1A-H', [[350, 800], [350, 870], [760, 870]], { from: 'C-101 bottom', to: 'Heavies storage', fluid: 'Heavy residue', dp: 3.5, dt: 200, tp: 5.3, loc: 'Outdoor', lbl: [400, 862] })
+   .v('LV-1201', 'control', 600, 870, 0, { fail: 'FC', size: '1"', desc: 'Column bottoms level valve. Fail closed' })
+   .off('OP-HV', 765, 870, 'out', 'Heavies to storage')
+   .i('LT-1201', 240, 760, 'field', [300, 760], { desc: 'Column bottoms level transmitter (DP type)', range: '0–100 %' })
+   .i('LIC-1201', 240, 840, 'dcs', null, { desc: 'Column level controller. Moves LV-1201' })
+   .sig([[240, 782], [240, 818]]).sig([[240, 862], [240, 930], [600, 930], [600, 890]])
+   .eq('E-103', 'hx', 470, 700, 140, 50, 'Reboiler', { Type: 'Kettle reboiler, steam heated', Duty: '700 kW', Material: 'Carbon steel', Location: 'Outdoor' })
+   .line('L-1212', '4"-P-1212-B1A-H', [[400, 770], [440, 770], [440, 725], [470, 725]], { from: 'C-101 bottom', to: 'E-103', fluid: 'Column bottoms', dp: 3.5, dt: 200, tp: 5.3, loc: 'Outdoor', lbl: null })
+   .line('L-1215', '6"-P-1215-B1A-H', [[530, 700], [530, 650], [400, 650]], { from: 'E-103', to: 'C-101 (vapour return)', fluid: 'Boiled vapour', dp: 3.5, dt: 200, tp: 5.3, loc: 'Outdoor', lbl: [420, 642] })
+   .off('OP-LS2', 680, 640, 'in', 'LS')
+   .line('L-1213', '2"-LS-1213-B1A-H', [[680, 655], [680, 680], [590, 680], [590, 700]], { from: 'LS header', to: 'E-103', fluid: 'Low-pressure steam', dp: 6, dt: 200, tp: 9, loc: 'Outdoor', lbl: null })
+   .v('TV-1203', 'control', 640, 680, 0, { fail: 'FC', size: '2"', desc: 'Reboiler steam valve. Fail closed' })
+   .i('TT-1203', 230, 600, 'field', [300, 600], { desc: 'Column tray 25 temperature', range: '0–200 °C' })
+   .i('TIC-1203', 230, 520, 'dcs', null, { desc: 'Column temperature controller. Sets reboiler steam' })
+   .sig([[230, 578], [230, 542]]).sig([[252, 520], [700, 520], [700, 660], [640, 660]])
+   .i('PT-1301', 470, 170, 'field', [400, 170], { desc: 'Column top pressure', range: '0–5 barg' })
+   .i('PIC-1301', 540, 170, 'dcs', null, { desc: 'Column pressure controller (adjusts condenser cooling)' })
+   .sig([[492, 170], [518, 170]])
+   .line('L-1216', '3"-FL-1216-A1A-N', [[330, 150], [330, 60], [200, 60]], { from: 'C-101 relief', to: 'Flare header', fluid: 'Relief gas', dp: 3.5, dt: 200, tp: 5.3, loc: 'Outdoor', lbl: null })
+   .v('PSV-1301', 'psv', 330, 110, 90, { size: '2" x 3"', set: '3.5 barg', desc: 'Column relief valve. Set at 3.5 barg' })
+   .off('OP-FL2', 195, 60, 'out', 'To flare');
+  dw.push(b);
+
+  // =============== P&ID 200-01 Polymer reaction to silo
+  var c = new D('P200-01', 'P&ID 200-01 Polymer reaction to silo', 'Unit 200');
+  c.off('OP-1210IN', 40, 200, 'in', 'From Unit 100, P&ID 100-02', 'P100-02')
+   .line('L-1210b', '1"-P-1210-S1A-N', [[45, 200], [230, 200]], { from: 'Unit 100 (P&ID 100-02)', to: 'R-201', fluid: 'Monomer feed', dp: 7, dt: 60, tp: 10.5, loc: 'Outdoor', lbl: [60, 190] })
+   .off('OP-CAT', 40, 130, 'in', 'Catalyst package')
+   .line('L-2002', '1/2"-P-2002-S1A-N', [[45, 130], [270, 130], [270, 200]], { from: 'Catalyst package', to: 'R-201', fluid: 'Catalyst solution', dp: 15, dt: 40, tp: 22.5, loc: 'Outdoor', lbl: [60, 122] })
+   .eq('R-201', 'reactor', 200, 200, 120, 260, 'Polymer reactor', { Type: 'Jacketed stirred reactor', Volume: '10 m³', 'Design pressure': '12 barg', 'Design temperature': '200 °C', Material: 'Stainless steel 316L', Location: 'Outdoor' })
+   .line('L-2003', '3"-P-2003-S1A-T', [[260, 460], [260, 520], [420, 520]], { from: 'R-201 bottom', to: 'V-201', fluid: 'Polymer solution', dp: 12, dt: 200, tp: 18, loc: 'Outdoor', lbl: [280, 512] })
+   .v('LV-2001', 'control', 350, 520, 0, { fail: 'FC', size: '2"', desc: 'Reactor level valve (let-down to degasser). Fail closed' })
+   .i('LT-2001', 140, 400, 'field', [200, 400], { desc: 'Reactor level', range: '0–100 %' })
+   .i('LIC-2001', 140, 480, 'dcs', null, { desc: 'Reactor level controller' })
+   .sig([[140, 422], [140, 458]]).sig([[140, 502], [140, 570], [350, 570], [350, 540]])
+   .i('TT-2001', 380, 300, 'field', [320, 300], { desc: 'Reactor temperature', range: '0–250 °C' })
+   .eq('V-201', 'vessel', 420, 380, 100, 240, 'Degasser', { Type: 'Vertical flash vessel', 'Design pressure': '3.5 barg', Material: 'Stainless steel 316L', Location: 'Outdoor' })
+   .line('L-2004', '3"-FL-2004-A1A-N', [[470, 380], [470, 300], [700, 300]], { from: 'V-201 top', to: 'Flare header', fluid: 'Unreacted gas', dp: 3.5, dt: 150, tp: 5.3, loc: 'Outdoor', lbl: [500, 292] })
+   .sb('SB-2004', 470, 340, 'S1A', 'A1A', 90)
+   .v('PV-2004', 'control', 600, 300, 0, { fail: 'FO', size: '2"', desc: 'Degasser pressure valve. Fail open: vents to flare if air is lost' })
+   .off('OP-FL3', 705, 300, 'out', 'To flare')
+   .i('PT-2004', 540, 380, 'field', [520, 400], { desc: 'Degasser pressure', range: '0–5 barg' })
+   .i('PIC-2004', 600, 230, 'dcs', null, { desc: 'Degasser pressure controller' })
+   .sig([[540, 358], [540, 230], [578, 230]]).sig([[600, 252], [600, 285]])
+   .bldg('B-210', 620, 600, 430, 190, 'EXTRUDER BUILDING B-210 (INDOOR)', { lb: 'b', info: 'Extruder building. Houses P-201, X-201 and the pelletiser. Noise area: hearing protection required.' })
+   .line('L-2005', '3"-P-2005-S1A-T', [[470, 620], [470, 700], [628, 700]], { from: 'V-201 bottom', to: 'P-201', fluid: 'Polymer melt', dp: 3.5, dt: 220, tp: 5.3, loc: 'Outdoor and indoor', lbl: [480, 690] })
+   .wall(620, 700, 0)
+   .eq('P-201', 'pump', 650, 700, 22, 22, 'Melt pump', { Type: 'Gear pump (positive displacement)', 'Rated flow': '3 t/h', Note: 'Never run against a closed valve: needs relief', Location: 'Indoor, B-210' })
+   .eq('X-201', 'extruder', 700, 680, 200, 40, 'Extruder', { Type: 'Twin-screw extruder', Motor: '400 kW', 'Barrel temperature': '220–240 °C', Location: 'Indoor, B-210' })
+   .line('L-2006x', '3"-P-2006-S1A-T', [[672, 700], [700, 700]], { from: 'P-201', to: 'X-201', fluid: 'Polymer melt', dp: 25, dt: 240, tp: 37.5, loc: 'Indoor', lbl: null })
+   .eq('PL-201', 'pelletiser', 920, 670, 90, 60, 'Underwater pelletiser', { Type: 'Underwater pelletiser with cutter hub', Location: 'Indoor, B-210' })
+   .line('L-2006', '3"-P-2006-S1A-T', [[900, 700], [920, 700]], { from: 'X-201', to: 'PL-201', fluid: 'Polymer melt', dp: 25, dt: 240, tp: 37.5, loc: 'Indoor', lbl: null })
+   .i('PT-2006', 800, 630, 'field', [800, 680], { desc: 'Melt pressure at die', range: '0–250 barg' })
+   .i('PZT-2007', 870, 630, 'sis', [870, 680], { desc: 'SIS melt pressure. Very high pressure trips X-201 motor (I-2001)', range: '0–250 barg' })
+   .txt(700, 595, 'I-2001: PZHH-2007 trips X-201', { size: 13 })
+   .line('L-2007', '6"-PT-2007-A1A-N', [[1010, 700], [1080, 700], [1080, 150], [1270, 150], [1270, 180]], { from: 'PL-201 (pellets via dryer)', to: 'S-201 top', fluid: 'Pellets in nitrogen', dp: 3.5, dt: 80, tp: 5.3, loc: 'Indoor and outdoor', lbl: [1100, 142] })
+   .wall(1050, 700, 0)
+   .eq('S-201', 'silo', 1200, 180, 140, 380, 'Pellet silo', { Type: 'Silo with cone bottom and vent filter', Capacity: '250 t', Material: 'Aluminium', Location: 'Outdoor' })
+   .i('LT-2011', 1380, 200, 'field', [1340, 200], { desc: 'Silo level (radar)', range: '0–100 %' })
+   .off('OP-N2', 1565, 470, 'in', 'N2 purge')
+   .line('L-2008', '1"-N-2008-A1A-N', [[1560, 470], [1340, 470]], { from: 'Nitrogen header', to: 'S-201 purge', fluid: 'Nitrogen', dp: 6, dt: 50, tp: 9, loc: 'Outdoor', lbl: [1400, 462] })
+   .sp('SC-2010', 1270, 600, { desc: 'Pellet sample point at silo outlet. Lab tests melt flow and colour' })
+   .off('OP-BAG', 1270, 660, 'out', 'To bagging')
+   .off('OP-PCWS', 960, 875, 'in', 'PCW from CT-02')
+   .line('L-2009', '4"-PCW-2009-A1A-N', [[960, 870], [960, 830], [960, 790], [960, 730]], { from: 'Cooling tower CT-02 (buried main)', to: 'PL-201 water box', fluid: 'Pellet cooling water', dp: 5, dt: 40, tp: 7.5, loc: 'Outdoor and indoor', ug: [0], lbl: [775, 850] })
+   .ugm(960, 830, 'AG', 0).wall(960, 790, 90)
+   .line('L-2010', '4"-PCW-2010-A1A-N', [[995, 730], [995, 790], [995, 830], [995, 870]], { from: 'PL-201 water box', to: 'Cooling tower CT-02 (buried main)', fluid: 'Pellet cooling water', dp: 5, dt: 70, tp: 7.5, loc: 'Indoor and outdoor', ug: [2], lbl: [1015, 850] })
+   .ugm(995, 830, 'UG', 0).wall(995, 790, 90)
+   .off('OP-PCWR', 995, 875, 'out', 'PCW to CT-02');
+  dw.push(c);
+
+  // =============== PFD (both units) - simple, stream numbers
+  var f = new D('PFD', 'PFD Units 100 and 200', 'Units 100 and 200'); f.kind = 'pfd';
+  f.txt(40, 60, 'UNIT 100  LIQUID CHEMICAL', { size: 16, bold: true })
+   .eq('T-101', 'tank', 60, 140, 110, 180, 'Feed tank').eq('P-101A', 'pump', 230, 300, 22, 22, 'Feed pumps')
+   .eq('E-101', 'hx', 300, 210, 130, 44, 'Feed preheater').eq('R-101', 'reactor', 500, 120, 100, 220, 'Reactor')
+   .eq('C-101', 'column', 700, 90, 80, 300, 'Product column').eq('E-102', 'hx', 840, 70, 120, 40, 'Condenser')
+   .eq('V-102', 'drum', 1000, 140, 130, 50, 'Reflux drum').eq('T-102', 'tank', 1300, 160, 110, 170, 'Product tank')
+   .line('S1', 'stream 1', [[170, 300], [208, 300]], { stream: 1 }).line('S2', 'stream 2', [[252, 300], [270, 300], [270, 232], [300, 232]], { stream: 2 })
+   .line('S3', 'stream 3', [[430, 232], [470, 232], [470, 100], [550, 100], [550, 120]], { stream: 3 })
+   .line('S4', 'stream 4', [[550, 340], [550, 380], [650, 380], [650, 250], [700, 250]], { stream: 4 })
+   .line('S5', 'stream 5', [[740, 90], [740, 60], [840, 60], [840, 70]], { stream: 5 })
+   .line('S6', 'stream 6', [[960, 90], [1060, 90], [1060, 140]], { stream: 6 })
+   .line('S7', 'stream 7', [[1130, 165], [1250, 165], [1250, 250], [1300, 250]], { stream: 7 })
+   .line('S8', 'stream 8', [[740, 390], [740, 430], [900, 430]], { stream: 8 })
+   .line('S9', 'stream 9', [[1250, 250], [1250, 470], [100, 470], [100, 560]], { stream: 9 })
+   .txt(220, 522, 'UNIT 200  POLYMER PELLETS', { size: 16, bold: true })
+   .eq('R-201', 'reactor', 60, 560, 100, 200, 'Polymer reactor').eq('V-201', 'vessel', 260, 580, 80, 170, 'Degasser')
+   .eq('P-201', 'pump', 400, 800, 20, 20, 'Melt pump').eq('X-201', 'extruder', 450, 780, 180, 40, 'Extruder')
+   .eq('PL-201', 'pelletiser', 650, 770, 80, 60, 'Pelletiser').eq('S-201', 'silo', 860, 560, 120, 280, 'Pellet silo')
+   .line('S10', 'stream 10', [[110, 760], [110, 790], [220, 790], [220, 660], [260, 660]], { stream: 10 })
+   .line('S11', 'stream 11', [[300, 750], [300, 800], [380, 800]], { stream: 11 })
+   .line('S12', 'stream 12', [[730, 800], [790, 800], [790, 540], [920, 540], [920, 560]], { stream: 12 })
+   .line('S13', 'stream 13', [[300, 580], [300, 540], [420, 540]], { stream: 13 })
+   .txt(1080, 560, 'STREAM TABLE (illustrative)', { size: 13, bold: true })
+   .add({ k: 'table', x: 1080, y: 575, cols: ['Stream', 'Fluid', 't/h', '°C', 'barg'], rows: [
+     ['1', 'Feed', '20', '30', '0'], ['3', 'Hot feed', '20', '160', '7'], ['4', 'Reactor product', '20', '160', '6'],
+     ['7', 'Product', '14', '40', '5'], ['8', 'Heavies', '1', '190', '1'], ['9', 'Monomer to U200', '3', '40', '5'],
+     ['11', 'Melt', '2.8', '220', '2'], ['12', 'Pellets', '2.8', '60', '1'], ['13', 'Unreacted gas', '0.2', '150', '1']] });
+  dw.push(f);
+
+  // =============== Plot plan
+  var p = new D('PLOT', 'Plot plan (site layout)', 'Site'); p.kind = 'plot';
+  p.road('R-1', 40, 470, 1520, 40, 'ROAD R-1').road('R-2', 1180, 60, 40, 880, 'ROAD R-2')
+   .bl('BL-100', 60, 60, 640, 390, 'UNIT 100 BATTERY LIMIT').bl('BL-200', 60, 530, 640, 400, 'UNIT 200 BATTERY LIMIT')
+   .bl('BL-TF', 1240, 60, 330, 390, 'TANK FARM')
+   .bldg('B-110', 110, 300, 140, 90, 'B-110 PUMP HOUSE', { info: 'Indoor: P-101A, P-101B.' })
+   .bldg('AH-120', 520, 330, 80, 60, 'AH-120', { info: 'Analyser shelter. Indoor: AT-1301.' })
+   .bldg('B-210', 140, 760, 330, 130, 'B-210 EXTRUDER BUILDING', { info: 'Indoor: P-201, X-201, PL-201.' })
+   .bldg('CR-01', 780, 560, 200, 120, 'CR-01 CONTROL ROOM', { info: 'Central control room for Units 100 and 200. Blast-resistant building, outside the process units.' })
+   .bldg('LAB-01', 780, 720, 200, 100, 'LAB-01 QC LABORATORY', { info: 'Quality control laboratory: product purity, melt flow, colour.' })
+   .bldg('U-01', 780, 120, 200, 140, 'U-01 UTILITIES', { info: 'Steam boiler, instrument air compressors, nitrogen package.' })
+   .eq('CT-01', 'ct', 780, 330, 200, 100, 'Cooling towers CT-01 / CT-02', { Note: 'Supply cooling water to both units through buried mains' })
+   .eq('T-101', 'tankplan', 150, 120, 80, 80, 'Feed tank').eq('R-101', 'plotbox', 330, 120, 60, 60, 'Reactor')
+   .eq('C-101', 'plotbox', 450, 110, 50, 50, 'Column').eq('T-102', 'tankplan', 1330, 150, 120, 120, 'Product tank')
+   .eq('R-201', 'plotbox', 140, 600, 60, 60, 'Polymer reactor').eq('S-201', 'tankplan', 560, 600, 90, 90, 'Pellet silo')
+   .eq('FLARE', 'plotbox', 1350, 760, 60, 60, 'Flare stack (60 m from units)')
+   .add({ k: 'rack', id: 'PR-1', x: 60, y: 255, w: 1100, h: 26, name: 'PIPE RACK PR-1' })
+   .line('UG-CW', '16"-CWS-1001-C1A-N', [[780, 380], [600, 380], [600, 520], [600, 545]], { from: 'CT-01', to: 'Units 100 and 200', fluid: 'Cooling water main', dp: 6, dt: 45, tp: 9, loc: 'Outdoor', ug: [0, 1, 2], lbl: [610, 570] })
+   .line('UG-1207', '2"-P-1207-A1A-N', [[700, 300], [1150, 300], [1280, 300], [1330, 300]], { from: 'Unit 100', to: 'T-102', fluid: 'Liquid product', dp: 7, dt: 60, tp: 10.5, loc: 'Outdoor', ug: [1], lbl: [900, 292] })
+   .txt(1500, 40, 'N ↑', { size: 18, bold: true })
+   .add({ k: 'scale', x: 60, y: 960 })
+   .txt(60, 40, 'Dash-dot = battery limit. Dashed = building. Long dash = buried route.', { size: 12 });
+  dw.push(p);
+
+  // =============== Legend (symbols drawn by the renderer)
+  var g = new D('LEGEND', 'Legend sheet', 'All units'); g.kind = 'legend';
+  dw.push(g);
+
+  // ---------- tasks (auto-checked)
+  var TASKS = [
+    { id: 't1', d: 'P100-01', kind: 'click', ans: ['L-1001', 'L-1001A', 'L-1001B', 'L-1001BP'], q: 'Find line 3"-P-1001-A1A-N on P&ID 100-01 and click it.', why: 'It is the feed pump discharge line from P-101A/B to the FV-1001 control station.' },
+    { id: 't2', d: 'P100-01', kind: 'choice', q: 'What is the pipe class of the line just downstream of FV-1001?', opts: ['A1A', 'B1A', 'C1A', 'S1A'], ans: 1, why: 'The spec break SB-1001 after the control station changes the class from A1A to B1A (line 2"-P-1002-B1A-H).' },
+    { id: 't3', d: 'P100-01', kind: 'click', ans: ['SB-1001'], q: 'Click the spec break where the pipe class changes from A1A to B1A.', why: 'Spec break SB-1001 is just downstream of block valve HV-1004.' },
+    { id: 't4', d: 'P100-01', kind: 'click', ans: ['L-1105'], q: 'One line on this drawing is partly buried. Click it.', why: 'Cooling water supply 4"-CWS-1105-C1A-N comes in underground and rises above ground at the AG mark.' },
+    { id: 't5', d: 'P100-01', kind: 'choice', q: 'Which equipment is inside a building on P&ID 100-01?', opts: ['T-101', 'P-101A and P-101B', 'E-101', 'R-101'], ans: 1, why: 'The feed pumps sit inside pump house B-110 (dashed boundary, marked INDOOR).' },
+    { id: 't6', d: 'P100-01', kind: 'choice', q: 'At what pressure does PSV-1101 open to protect R-101?', opts: ['3.5 barg', '6 barg', '10 barg', '13.5 barg'], ans: 2, why: 'PSV-1101 is set at 10 barg, the design pressure of R-101.' },
+    { id: 't7', d: 'P100-01', kind: 'click', ans: ['HV-1104'], q: 'Click the valve that must be locked open (LO).', why: 'HV-1104 under PSV-1101 is locked open so the relief path can never be blocked.' },
+    { id: 't8', d: 'P100-01', kind: 'choice', q: 'What does FV-1001 do if the instrument air or signal is lost?', opts: ['Opens fully (FO)', 'Closes (FC)', 'Stays where it is', 'Moves to 50 %'], ans: 1, why: 'FC means fail closed: the valve closes and stops feed to the reactor.' },
+    { id: 't9', d: 'P100-01', kind: 'click', ans: ['FT-1001'], q: 'Click the instrument that measures feed flow.', why: 'FT-1001 measures flow across orifice plate FE-1001 and sends 4–20 mA to FIC-1001 in the DCS.' },
+    { id: 't10', d: 'P100-01', kind: 'choice', q: 'Decode 3"-P-1001-A1A-N. What does the last letter N tell you?', opts: ['Nitrogen service', 'No insulation', 'Normally open', 'North side'], ans: 1, why: 'The last code is insulation. N = no insulation.' },
+    { id: 't11', d: 'P100-02', kind: 'trace', seq: ['C-101', 'L-1201', 'E-102', 'L-1202', 'V-102', 'L-1205', 'P-102', 'L-1207', 'T-102'], q: 'Trace the product from C-101 to tank T-102. Click each item in order: column, line, condenser, line, drum, line, pump, line, tank.', why: 'C-101 → 6"-P-1201 → E-102 → 3"-P-1202 → V-102 → 3"-P-1205 → P-102 → 2"-P-1207 → T-102.' },
+    { id: 't12', d: 'P100-02', kind: 'click', ans: ['L-1207'], q: 'Which line goes under road R-2? Click it.', why: '2"-P-1207-A1A-N goes underground (UG) before the road and comes up (AG) at the tank farm battery limit.' },
+    { id: 't13', d: 'P100-02', kind: 'click', ans: ['SC-1301'], q: 'Click the sample point used to check product purity.', why: 'SC-1301 on the product line. The lab result also checks analyser AT-1301.' },
+    { id: 't14', d: 'P100-02', kind: 'click', ans: ['AH-120'], q: 'The analyser AT-1301 is indoors. Click the building it is in.', why: 'AT-1301 sits in analyser shelter AH-120. The sample line passes through the wall in a sleeve.' },
+    { id: 't15', d: 'P200-01', kind: 'choice', q: 'Where does the monomer feed for R-201 come from?', opts: ['The catalyst package', 'Unit 100, product line 1"-P-1210-S1A-N', 'Silo S-201', 'The flare header'], ans: 1, why: 'The off-page connector shows the feed comes from P&ID 100-02, Unit 100.' },
+    { id: 't16', d: 'P200-01', kind: 'choice', q: 'The melt lines are insulation code T. What does T mean?', opts: ['Temporary line', 'Steam traced and insulated', 'Tested', 'Teflon lined'], ans: 1, why: 'T = steam traced and insulated, to keep the melt hot so it does not set in the pipe.' },
+    { id: 't17', d: 'P200-01', kind: 'click', ans: ['PZT-2007'], q: 'Click the safety (SIS) instrument that trips the extruder on very high melt pressure.', why: 'PZT-2007 (hexagon = SIS) trips X-201 by interlock I-2001.' },
+    { id: 't18', d: 'PLOT', kind: 'click', ans: ['CR-01'], q: 'On the plot plan, click the control room.', why: 'CR-01 sits outside both battery limits, away from the process units.' }
+  ];
+
+  window.SIM01 = { CODES: CODES, CLASSES: CLASSES, DRAWINGS: dw, TASKS: TASKS, parseLine: parseLine };
+})();
+</script>
+<script>/* SIM-01 Plant explorer: renders TP drawings from data.js and runs the tasks. */
+(function () {
+  'use strict';
+  var S = window.SIM01, esc = TP.esc;
+  var NS = 'http://www.w3.org/2000/svg';
+  var WORLD = { x: -175, y: 0, w: 1950, h: 1000 };
+  var byId = {};          // dwg -> id -> item
+  var allItems = [];
+  S.DRAWINGS.forEach(function (d) {
+    byId[d.id] = {};
+    d.items.forEach(function (it) { if (it.id) { byId[d.id][it.id] = it; allItems.push(it); } });
+  });
+
+  // ---------------- helpers
+  function f(n) { return Math.round(n * 10) / 10; }
+  function t(x, y, s, o) {
+    o = o || {};
+    return '<text x="' + f(x) + '" y="' + f(y) + '" font-size="' + (o.size || 12) + '"' + (o.anchor ? ' text-anchor="' + o.anchor + '"' : '') +
+      (o.bold ? ' font-weight="700"' : '') + (o.rot ? ' transform="rotate(' + o.rot + ' ' + f(x) + ' ' + f(y) + ')"' : '') +
+      (o.fill ? ' fill="' + o.fill + '"' : '') + '>' + esc(s) + '</text>';
+  }
+  function poly(pts) { return pts.map(function (p) { return f(p[0]) + ',' + f(p[1]); }).join(' '); }
+  function lineInfo(it) { return S.parseLine(it.no); }
+  function isProcess(it) { var p = lineInfo(it); return !p || ['P', 'FL', 'PT'].indexOf(p.service) >= 0; }
+
+  // ---------------- symbols
+  var EQ = {
+    tank: function (x, y, w, h) { return '<path d="M' + x + ',' + (y + 18) + ' L' + (x + w / 2) + ',' + y + ' L' + (x + w) + ',' + (y + 18) + ' V' + (y + h) + ' H' + x + ' Z"/>'; },
+    vessel: function (x, y, w, h) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + w / 2 + '" ry="' + Math.min(w / 2, 26) + '"/>'; },
+    column: function (x, y, w, h) {
+      var s = EQ.vessel(x, y, w, h);
+      for (var yy = y + 45; yy < y + h - 40; yy += 38) s += '<line x1="' + x + '" y1="' + yy + '" x2="' + (x + w) + '" y2="' + yy + '" stroke-dasharray="6 4" stroke-width="1"/>';
+      return s;
+    },
+    reactor: function (x, y, w, h) {
+      var cx = x + w / 2;
+      return '<rect x="' + (x - 8) + '" y="' + (y + 35) + '" width="' + (w + 16) + '" height="' + (h - 70) + '" rx="10" stroke-width="1.2"/>' + EQ.vessel(x, y, w, h) +
+        '<line x1="' + cx + '" y1="' + (y - 28) + '" x2="' + cx + '" y2="' + (y + h * 0.72) + '"/>' +
+        '<path d="M' + (cx - 24) + ',' + (y + h * 0.72) + ' h48 M' + (cx - 24) + ',' + (y + h * 0.5) + ' h48"/>' +
+        '<circle cx="' + cx + '" cy="' + (y - 40) + '" r="12"/>' + t(cx, y - 36, 'M', { anchor: 'middle', size: 11 });
+    },
+    drum: function (x, y, w, h) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + h / 2 + '"/>'; },
+    hx: function (x, y, w, h) {
+      return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + h / 2 + '"/>' +
+        '<line x1="' + (x + 22) + '" y1="' + y + '" x2="' + (x + 22) + '" y2="' + (y + h) + '"/><line x1="' + (x + w - 22) + '" y1="' + y + '" x2="' + (x + w - 22) + '" y2="' + (y + h) + '"/>' +
+        '<polyline fill="none" stroke-width="1" points="' + (x + 30) + ',' + (y + h / 2) + ' ' + (x + w * 0.4) + ',' + (y + 8) + ' ' + (x + w * 0.6) + ',' + (y + h - 8) + ' ' + (x + w - 30) + ',' + (y + h / 2) + '"/>';
+    },
+    pump: function (x, y, w) {
+      return '<circle cx="' + x + '" cy="' + y + '" r="' + w + '"/><path d="M' + x + ',' + (y - w) + ' H' + (x + w) + ' V' + (y - w + 8) + '" fill="none"/>' +
+        '<path d="M' + (x - w * 0.7) + ',' + (y + w * 0.7) + ' L' + (x - w) + ',' + (y + w + 6) + ' H' + (x + w) + ' L' + (x + w * 0.7) + ',' + (y + w * 0.7) + '" fill="none"/>';
+    },
+    extruder: function (x, y, w, h) {
+      var s = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"/><polyline fill="none" stroke-width="1" points="';
+      for (var i = 0; i <= 12; i++) s += (x + 10 + i * (w - 20) / 12) + ',' + (y + (i % 2 ? h - 8 : 8)) + ' ';
+      return s + '"/><line x1="' + (x + 30) + '" y1="' + y + '" x2="' + (x + 30) + '" y2="' + (y - 20) + '"/><circle cx="' + (x + 30) + '" cy="' + (y - 32) + '" r="12"/>' + t(x + 30, y - 28, 'M', { anchor: 'middle', size: 11 });
+    },
+    pelletiser: function (x, y, w, h) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="6"/><path d="M' + (x + 15) + ',' + (y + 15) + ' L' + (x + w - 15) + ',' + (y + h - 15) + ' M' + (x + w - 15) + ',' + (y + 15) + ' L' + (x + 15) + ',' + (y + h - 15) + '"/>'; },
+    silo: function (x, y, w, h) { return '<path d="M' + x + ',' + y + ' H' + (x + w) + ' V' + (y + h - 70) + ' L' + (x + w / 2 + 14) + ',' + (y + h) + ' H' + (x + w / 2 - 14) + ' L' + x + ',' + (y + h - 70) + ' Z"/>'; },
+    ct: function (x, y, w, h) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"/><circle cx="' + (x + w / 4) + '" cy="' + (y + h / 2) + '" r="' + h / 3 + '"/><circle cx="' + (x + 3 * w / 4) + '" cy="' + (y + h / 2) + '" r="' + h / 3 + '"/>'; },
+    tankplan: function (x, y, w) { return '<circle cx="' + (x + w / 2) + '" cy="' + (y + w / 2) + '" r="' + w / 2 + '"/>'; },
+    plotbox: function (x, y, w, h) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '"/>'; }
+  };
+
+  function drawEq(it, d) {
+    var s = '<g class="it eq" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc(it.id + ' ' + it.name + ' · click for details') + '">';
+    s += '<g class="shape">' + EQ[it.type](it.x, it.y, it.w, it.h) + '</g>';
+    var cx = it.type === 'pump' ? it.x : it.x + it.w / 2;
+    var ly = it.type === 'pump' ? it.y + it.w + 18 : it.type === 'tankplan' ? it.y + it.w + 16 : it.y + it.h + 18;
+    if (it.type === 'column' || it.type === 'vessel' || it.type === 'reactor' || it.type === 'silo' || it.type === 'tank') ly = it.y + it.h + 18;
+    if (it.type === 'hx' || it.type === 'drum' || it.type === 'extruder' || it.type === 'pelletiser') ly = it.y + it.h + 18;
+    s += t(cx, ly, it.id, { anchor: 'middle', bold: true, size: 13 });
+    if (!(it.type === 'pump' && d.kind === 'pid')) s += t(cx, ly + 15, it.name, { anchor: 'middle', size: 11 });
+    return s + '</g>';
+  }
+
+  var VALVE_NAME = { gate: 'Gate valve', globe: 'Globe valve', check: 'Check (non-return) valve', control: 'Control valve', xv: 'Shut-off valve (SIS)', psv: 'Pressure safety (relief) valve' };
+  function valveShape(v) {
+    var bow = '<path d="M-10,-7 L10,7 L10,-7 L-10,7 Z" class="pf"/>';
+    switch (v.type) {
+      case 'gate': return bow;
+      case 'globe': return bow + '<circle r="3.5" class="solid"/>';
+      case 'check': return '<path d="M-10,-7 L10,0 L-10,7 Z" class="solid"/><line x1="10" y1="-8" x2="10" y2="8"/>';
+      case 'control': return bow + '<line x1="0" y1="0" x2="0" y2="-16"/><path d="M-10,-16 A10,10 0 0,1 10,-16 Z" class="pf"/>';
+      case 'xv': return bow + '<line x1="0" y1="0" x2="0" y2="-14"/><rect x="-9" y="-28" width="18" height="14" class="pf"/>';
+      case 'psv': return '<path d="M-7,10 L7,10 L0,0 Z M0,0 L12,-7 L12,7 Z" class="pf"/><polyline points="0,0 0,-6 -5,-9 5,-13 -5,-17 5,-21 0,-24" fill="none" stroke-width="1"/>';
+    }
+    return bow;
+  }
+  function drawValve(it) {
+    var s = '<g class="it valve" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc(it.id + ' ' + VALVE_NAME[it.type] + (it.pos ? ' (' + it.pos + ')' : '') + (it.fail && it.fail !== 'self' ? ' (' + it.fail + ')' : '')) + '">';
+    s += '<rect x="' + (it.x - 14) + '" y="' + (it.y - 14) + '" width="28" height="28" fill="transparent" stroke="none"/>';
+    s += '<g class="shape" transform="translate(' + it.x + ',' + it.y + ') rotate(' + (it.type === 'control' || it.type === 'xv' || it.type === 'psv' ? 0 : it.rot) + ')">' + valveShape(it) + '</g>';
+    var vert = it.rot === 90 || it.rot === 270;
+    var lx = vert ? it.x + 16 : it.x, ly = vert ? it.y + 4 : it.y + 22, an = vert ? null : 'middle';
+    if (it.type === 'control' || it.type === 'xv') { lx = it.x + 16; ly = it.y - 22; an = null; }
+    if (it.type === 'psv') { lx = it.x + 16; ly = it.y - 14; an = null; }
+    s += t(lx, ly, it.id, { anchor: an, size: 10 });
+    var extra = it.pos || (it.fail && it.fail !== 'self' ? it.fail : '') || (it.set ? 'Set ' + it.set : '');
+    if (extra) s += t(lx, ly + 11, extra, { anchor: an, size: 10, bold: true });
+    return s + '</g>';
+  }
+
+  function splitTag(tag) { var m = /^([A-Z]+)-(\d+[A-Z]?)$/.exec(tag); return m ? [m[1], m[2]] : [tag, '']; }
+  function drawInst(it) {
+    var s = '';
+    if (it.conn) s += '<line class="conn" x1="' + it.x + '" y1="' + it.y + '" x2="' + it.conn[0] + '" y2="' + it.conn[1] + '" stroke-width="1"/>';
+    s += '<g class="it inst" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc(it.id + ' ' + (it.desc || '')) + '"><g class="shape">';
+    if (it.loc === 'dcs') s += '<rect x="' + (it.x - 21) + '" y="' + (it.y - 21) + '" width="42" height="42" class="pf"/>';
+    if (it.loc === 'sis') {
+      var h = []; for (var i = 0; i < 6; i++) { var a = Math.PI / 3 * i; h.push([it.x + 23 * Math.cos(a), it.y + 23 * Math.sin(a)]); }
+      s += '<polygon points="' + poly(h) + '" class="pf"/>';
+    } else s += '<circle cx="' + it.x + '" cy="' + it.y + '" r="20" class="pf"/>';
+    s += '</g>';
+    var p = splitTag(it.id);
+    s += t(it.x, it.y - 2, p[0], { anchor: 'middle', size: 11, bold: true }) + t(it.x, it.y + 12, p[1], { anchor: 'middle', size: 10 });
+    return s + '</g>';
+  }
+
+  function arrowAt(a, b) {
+    var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+    return '<path d="M-7,-5 L5,0 L-7,5 Z" class="solid" transform="translate(' + f(mx) + ',' + f(my) + ') rotate(' + f(ang) + ')"/>';
+  }
+  function drawLine(it, d) {
+    var w = d.kind === 'pfd' ? 2.2 : isProcess(it) ? 2.4 : 1.5, s = '';
+    var tip = it.stream ? 'Stream ' + it.stream : 'Line ' + it.no + ' · ' + (it.fluid || '') + ' · click for details';
+    s += '<g class="it line" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc(tip) + '">';
+    s += '<polyline class="hit" points="' + poly(it.pts) + '" fill="none" stroke="transparent" stroke-width="14"/>';
+    for (var i = 0; i < it.pts.length - 1; i++) {
+      var ug = it.ug && it.ug.indexOf(i) >= 0;
+      s += '<line class="seg" x1="' + it.pts[i][0] + '" y1="' + it.pts[i][1] + '" x2="' + it.pts[i + 1][0] + '" y2="' + it.pts[i + 1][1] + '" stroke-width="' + w + '"' + (ug ? ' stroke-dasharray="16 5 3 5"' : '') + '/>';
+    }
+    var L = it.pts.length; s += arrowAt(it.pts[L - 2], it.pts[L - 1]);
+    if (it.stream) {
+      var best = 0, bl = 0; for (var j = 0; j < L - 1; j++) { var ll = Math.hypot(it.pts[j + 1][0] - it.pts[j][0], it.pts[j + 1][1] - it.pts[j][1]); if (ll > bl) { bl = ll; best = j; } }
+      var mx = (it.pts[best][0] + it.pts[best + 1][0]) / 2, my = (it.pts[best][1] + it.pts[best + 1][1]) / 2;
+      s += '<path d="M' + mx + ',' + (my - 12) + ' l12,12 l-12,12 l-12,-12 Z" class="pf"/>' + t(mx, my + 4, String(it.stream), { anchor: 'middle', size: 11, bold: true });
+    }
+    if (it.lbl) s += t(it.lbl[0], it.lbl[1], it.no, { size: 12, rot: it.lrot, bold: true, fill: '#1d3f75' });
+    return s + '</g>';
+  }
+
+  function offSide(it, d) {
+    var best = null, bd = 30;
+    d.items.forEach(function (l) {
+      if (l.k !== 'line') return;
+      [[0, 1], [l.pts.length - 1, l.pts.length - 2]].forEach(function (pair) {
+        var e = l.pts[pair[0]], n = l.pts[pair[1]], dd = Math.hypot(e[0] - it.x, e[1] - it.y);
+        if (dd < bd) { bd = dd; best = [e[0] - n[0], e[1] - n[1]]; }
+      });
+    });
+    if (!best) return it.x < 800 ? 'l' : 'r';
+    return Math.abs(best[0]) > Math.abs(best[1]) ? (best[0] > 0 ? 'r' : 'l') : (best[1] > 0 ? 'd' : 'u');
+  }
+  function drawOff(it, d) {
+    var side = offSide(it, d), W = 150, H = 26, s = '', x = it.x, y = it.y, pts;
+    var go = it.go ? ' · click to open' : '';
+    s += '<g class="it off" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc('Off-page connector: ' + it.text + go) + '"><g class="shape">';
+    // arrow points along flow: out = away from the drawing, in = into it
+    if (side === 'l' || side === 'r') {
+      var x0 = side === 'r' ? x : x - W, x1 = x0 + W, tipRight = (side === 'r') === (it.dir === 'out');
+      pts = tipRight ? [[x0, y - H / 2], [x1 - 12, y - H / 2], [x1, y], [x1 - 12, y + H / 2], [x0, y + H / 2]] : [[x0 + 12, y - H / 2], [x1, y - H / 2], [x1, y + H / 2], [x0 + 12, y + H / 2], [x0, y]];
+      s += '<polygon points="' + poly(pts) + '" class="pf"/></g>' + t((x0 + x1) / 2, y + 4, it.text, { anchor: 'middle', size: 10 });
+    } else {
+      var y0 = side === 'd' ? y : y - 105, y1 = y0 + 105, tipDown = (side === 'd') === (it.dir === 'out');
+      pts = tipDown ? [[x - H / 2, y0], [x + H / 2, y0], [x + H / 2, y1 - 12], [x, y1], [x - H / 2, y1 - 12]] : [[x, y0], [x + H / 2, y0 + 12], [x + H / 2, y1], [x - H / 2, y1], [x - H / 2, y0 + 12]];
+      s += '<polygon points="' + poly(pts) + '" class="pf"/></g>' + t(x + 4, (y0 + y1) / 2, it.text, { anchor: 'middle', size: 10, rot: -90 });
+    }
+    return s + '</g>';
+  }
+
+  function drawOther(it, d) {
+    switch (it.k) {
+      case 'sig': return '<polyline class="sig" points="' + poly(it.pts) + '" fill="none" stroke-width="1" stroke-dasharray="6 4"/>';
+      case 'bldg': return '<g class="it bldg" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc(it.id + ' building · click for details') + '"><rect x="' + it.x + '" y="' + it.y + '" width="' + it.w + '" height="' + it.h + '" fill="rgba(70,110,170,0.06)" stroke-dasharray="10 6" stroke-width="1.6"/>' + t(it.x + 8, it.lb === 'b' ? it.y + it.h - 8 : it.y + 18, it.name, { size: 12, bold: true, fill: '#3b5b8c' }) + '</g>';
+      case 'bl': return '<g class="blim"><rect x="' + it.x + '" y="' + it.y + '" width="' + it.w + '" height="' + it.h + '" fill="none" stroke-dasharray="22 6 4 6" stroke-width="2"/>' + t(it.x + 8, it.y + it.h - 8, it.name, { size: 12, bold: true }) + '</g>';
+      case 'wall': return '<g class="wall" transform="translate(' + it.x + ',' + it.y + ') rotate(' + it.rot + ')"><line x1="-4" y1="-14" x2="-4" y2="14" stroke-width="2.5"/><line x1="4" y1="-14" x2="4" y2="14" stroke-width="2.5"/></g>';
+      case 'ugm': return '<g class="ugm" transform="translate(' + it.x + ',' + it.y + ')"><line x1="-12" y1="10" x2="12" y2="10" stroke-width="1.5"/><path d="M-10,10 l-5,6 M-2,10 l-5,6 M6,10 l-5,6" stroke-width="1"/><rect x="-13" y="-30" width="26" height="16" class="pf"/>' + t(0, -18, it.t, { anchor: 'middle', size: 10, bold: true }) + '</g>';
+      case 'sb': return '<g class="it sb" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc('Spec break ' + it.a + ' / ' + it.b) + '"><g transform="translate(' + it.x + ',' + it.y + ') rotate(' + it.rot + ')"><rect x="-8" y="-28" width="16" height="44" fill="transparent" stroke="none"/><line x1="0" y1="-16" x2="0" y2="16" stroke-width="2"/><path d="M0,-16 L0,-28 L12,-22 Z" class="solid"/></g>' +
+        t(it.x + (it.rot ? 18 : 0), it.y + (it.rot ? 4 : -32), it.a + ' | ' + it.b, { anchor: it.rot ? null : 'middle', size: 10, bold: true }) + '</g>';
+      case 'txt': return t(it.x, it.y, it.t, { size: it.size, bold: it.bold, anchor: it.anchor });
+      case 'road': return '<g class="it road" data-id="' + esc(it.id) + '" data-tip="' + esc(it.name) + '"><rect x="' + it.x + '" y="' + it.y + '" width="' + it.w + '" height="' + it.h + '" fill="#e7e7e2" stroke="#9a9a94" stroke-width="1"/>' +
+        (it.w > it.h ? '<line x1="' + it.x + '" y1="' + (it.y + it.h / 2) + '" x2="' + (it.x + it.w) + '" y2="' + (it.y + it.h / 2) + '"' : '<line x1="' + (it.x + it.w / 2) + '" y1="' + it.y + '" x2="' + (it.x + it.w / 2) + '" y2="' + (it.y + it.h) + '"') + ' stroke="#9a9a94" stroke-dasharray="12 10" stroke-width="1"/>' +
+        t(it.x + it.w / 2, it.y + (it.w > it.h ? it.h / 2 + 4 : it.h / 2), it.name, { anchor: 'middle', size: 11, rot: it.w > it.h ? 0 : -90, fill: '#55554f' }) + '</g>';
+      case 'rack': return '<g class="it rack" data-id="' + esc(it.id) + '" data-tip="' + esc(it.name + ' (pipes above ground)') + '"><rect x="' + it.x + '" y="' + it.y + '" width="' + it.w + '" height="' + it.h + '" fill="none" stroke-width="1"/><line x1="' + it.x + '" y1="' + (it.y + it.h / 2) + '" x2="' + (it.x + it.w) + '" y2="' + (it.y + it.h / 2) + '" stroke-width="1"/>' + t(it.x + 6, it.y - 4, it.name, { size: 11 }) + '</g>';
+      case 'sp': return '<g class="it sp" data-id="' + esc(it.id) + '" tabindex="0" data-tip="' + esc(it.id + ' sample point') + '"><line x1="' + it.x + '" y1="' + it.y + '" x2="' + (it.x - 30) + '" y2="' + it.y + '" stroke-width="1.5"/><g class="shape"><circle cx="' + (it.x - 40) + '" cy="' + it.y + '" r="10" class="pf"/></g>' + t(it.x - 40, it.y + 4, 'S', { anchor: 'middle', size: 11, bold: true }) + t(it.x - 54, it.y + 4, it.id, { anchor: 'end', size: 10 }) + '</g>';
+      case 'fe': return '<g transform="translate(' + it.x + ',' + it.y + ') rotate(' + it.rot + ')"><line x1="-3" y1="-10" x2="-3" y2="10" stroke-width="2"/><line x1="3" y1="-10" x2="3" y2="10" stroke-width="2"/></g>' + t(it.x, it.y + 24, 'FE-1001', { anchor: 'middle', size: 10 });
+      case 'trap': return '<rect x="' + (it.x - 9) + '" y="' + (it.y - 9) + '" width="18" height="18" class="pf"/>' + t(it.x, it.y + 4, 'T', { anchor: 'middle', size: 10, bold: true });
+      case 'table':
+        var s = '', cw = [60, 140, 50, 50, 50], y = it.y;
+        [it.cols].concat(it.rows).forEach(function (r, ri) {
+          var x = it.x; r.forEach(function (c, ci) { s += '<rect x="' + x + '" y="' + y + '" width="' + cw[ci] + '" height="24" fill="' + (ri ? 'none' : '#e6edf6') + '" stroke-width="1"/>' + t(x + 5, y + 16, c, { size: 11, bold: !ri }); x += cw[ci]; });
+          y += 24;
+        });
+        return s;
+      case 'scale': return '<g><line x1="' + it.x + '" y1="' + it.y + '" x2="' + (it.x + 200) + '" y2="' + it.y + '" stroke-width="3"/>' + t(it.x, it.y - 6, '0', { size: 11 }) + t(it.x + 200, it.y - 6, '50 m', { size: 11, anchor: 'middle' }) + t(it.x + 230, it.y + 4, 'Scale: 200 drawing units = 50 m', { size: 11 }) + '</g>';
+    }
+    return '';
+  }
+
+  function frame(d) {
+    var x = WORLD.x + 5, y = 5, w = WORLD.w - 10, h = WORLD.h - 10;
+    var bx = x + w - 400;
+    return '<rect class="paper" x="' + WORLD.x + '" y="0" width="' + WORLD.w + '" height="' + WORLD.h + '"/>' +
+      '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="none" stroke-width="2"/>' +
+      '<g class="title"><rect x="' + bx + '" y="' + (h - 90) + '" width="400" height="95" class="pf" stroke-width="1.5"/>' +
+      t(bx + 10, h - 70, 'TRAINING PLANT TP · FOR TRAINING ONLY', { size: 12, bold: true }) +
+      t(bx + 10, h - 50, d.title, { size: 14, bold: true }) +
+      t(bx + 10, h - 32, d.unit + ' · Rev B · Not to scale', { size: 11 }) +
+      t(bx + 10, h - 14, 'Fictional plant. All data illustrative.', { size: 11 }) + '</g>';
+  }
+
+  function legend() {
+    var s = '', col = [0, 520, 1080], y0 = 70;
+    function row(c, r, sym, label) { var x = col[c], y = y0 + r * 62; return '<g transform="translate(' + x + ',' + y + ')">' + sym + '</g>' + t(x + 110, y + 4, label, { size: 13 }); }
+    s += t(0, 30, 'LEGEND SHEET · Symbols, lines and codes used on Training Plant TP drawings', { size: 18, bold: true });
+    var r = 0;
+    [['<path d="M-30,-8 L0,-20 L30,-8 V25 H-30 Z" class="pf"/>', 'Storage tank (cone roof)'], ['<rect x="-15" y="-25" width="30" height="50" rx="15" ry="12" class="pf"/>', 'Vessel or column'],
+     ['<rect x="-24" y="-12" width="48" height="24" rx="12" class="pf"/>', 'Horizontal drum'], ['<rect x="-40" y="-12" width="80" height="24" rx="12" class="pf"/><line x1="-25" y1="-12" x2="-25" y2="12"/><line x1="25" y1="-12" x2="25" y2="12"/>', 'Heat exchanger'],
+     ['<circle r="16" class="pf"/><path d="M0,-16 H16 V-9" fill="none"/>', 'Centrifugal pump'], ['<rect x="-40" y="-10" width="80" height="20" class="pf"/><polyline fill="none" stroke-width="1" points="-34,-6 -24,6 -14,-6 -4,6 6,-6 16,6 26,-6 34,6"/>', 'Extruder'],
+     ['<circle r="12" class="pf"/>' + t(0, 4, 'M', { anchor: 'middle', size: 11 }), 'Motor'], ['<rect x="-14" y="-14" width="28" height="28" rx="4" class="pf"/><path d="M-8,-8 L8,8 M8,-8 L-8,8"/>', 'Pelletiser']
+    ].forEach(function (a) { s += row(0, r++, a[0], a[1]); });
+    r = 0;
+    [['gate', 'Gate valve (on/off)'], ['globe', 'Globe valve (throttling)'], ['check', 'Check valve (one-way)'], ['control', 'Control valve (FC/FO = fail closed/open)'], ['xv', 'Shut-off valve of a safety system (SIS)'], ['psv', 'Relief valve (PSV), set pressure shown']
+    ].forEach(function (a) { s += row(1, r++, valveShape({ type: a[0] }), a[1]); });
+    s += row(1, r++, t(-20, 4, 'NO  NC  LO  LC', { size: 12, bold: true }), 'Normally open / closed, locked open / closed');
+    s += row(1, r++, '<line x1="-3" y1="-10" x2="-3" y2="10" stroke-width="2"/><line x1="3" y1="-10" x2="3" y2="10" stroke-width="2"/>', 'Orifice plate (flow element)');
+    r = 0;
+    [['<circle r="20" class="pf"/>', 'Instrument in the field'], ['<rect x="-21" y="-21" width="42" height="42" class="pf"/><circle r="20" class="pf"/>', 'Function in the DCS (control room screen)'],
+     ['<polygon points="23,0 11.5,19.9 -11.5,19.9 -23,0 -11.5,-19.9 11.5,-19.9" class="pf"/>', 'Safety instrumented system (SIS) function'],
+     ['<line x1="-40" y1="0" x2="40" y2="0" stroke-width="2.4"/>', 'Process line'], ['<line x1="-40" y1="0" x2="40" y2="0" stroke-width="1.5"/>', 'Utility line'],
+     ['<line x1="-40" y1="0" x2="40" y2="0" stroke-width="1" stroke-dasharray="6 4"/>', 'Signal line (electronic)'], ['<line x1="-40" y1="0" x2="40" y2="0" stroke-width="2.4" stroke-dasharray="16 5 3 5"/>', 'Buried (underground) line'],
+     ['<line x1="0" y1="-16" x2="0" y2="16" stroke-width="2"/><path d="M0,-16 L0,-28 L12,-22 Z" class="solid"/>', 'Spec break (pipe class changes)']
+    ].forEach(function (a) { s += row(2, r++, a[0], a[1]); });
+    var y2 = y0 + 9 * 62;
+    s += '<g transform="translate(0,' + y2 + ')"><line x1="-40" y1="0" x2="40" y2="0" stroke-width="2"/><line x1="-4" y1="-14" x2="-4" y2="14" stroke-width="2.5"/><line x1="4" y1="-14" x2="4" y2="14" stroke-width="2.5"/></g>' + t(110, y2 + 4, 'Wall crossing (pipe in a sleeve)', { size: 13 });
+    s += '<g transform="translate(520,' + y2 + ')"><rect x="-13" y="-30" width="26" height="16" class="pf"/>' + t(0, -18, 'UG', { anchor: 'middle', size: 10, bold: true }) + '<line x1="-12" y1="10" x2="12" y2="10"/></g>' + t(630, y2 + 4, 'Line goes underground (UG) / comes above ground (AG)', { size: 13 });
+    s += '<g transform="translate(1080,' + y2 + ')"><rect x="-50" y="-14" width="100" height="28" fill="none" stroke-dasharray="10 6"/></g>' + t(1190, y2 + 4, 'Building (indoor area)', { size: 13 });
+    var y3 = y2 + 62;
+    s += '<g transform="translate(0,' + y3 + ')"><rect x="-50" y="-14" width="100" height="28" fill="none" stroke-width="2" stroke-dasharray="22 6 4 6"/></g>' + t(110, y3 + 4, 'Battery limit (edge of a unit or area)', { size: 13 });
+    s += '<g transform="translate(520,' + y3 + ')"><polygon points="-50,-12 38,-12 50,0 38,12 -50,12" class="pf"/></g>' + t(630, y3 + 4, 'Off-page connector (continues on another drawing)', { size: 13 });
+    s += '<g transform="translate(1080,' + y3 + ')"><circle r="10" class="pf"/>' + t(0, 4, 'S', { anchor: 'middle', size: 11, bold: true }) + '</g>' + t(1190, y3 + 4, 'Sample point', { size: 13 });
+    var y4 = y3 + 70;
+    s += t(0, y4, 'LINE NUMBER:  size " - service - number - pipe class - insulation      Example:  3"-P-1001-A1A-N', { size: 15, bold: true });
+    s += t(0, y4 + 26, 'Service: ' + Object.keys(S.CODES.service).map(function (k) { return k + ' ' + S.CODES.service[k]; }).join(' · '), { size: 12 });
+    s += t(0, y4 + 46, 'Insulation: ' + Object.keys(S.CODES.insulation).map(function (k) { return k + ' ' + S.CODES.insulation[k]; }).join(' · '), { size: 12 });
+    s += t(0, y4 + 66, 'Pipe class: ' + Object.keys(S.CLASSES).map(function (k) { return k + ' ' + S.CLASSES[k].material + ', ' + S.CLASSES[k].rating; }).join(' · '), { size: 12 });
+    s += t(0, y4 + 86, 'Instrument letters: first letter = what is measured (F flow, L level, P pressure, T temperature, A analysis). Next letters = what it does (I indicate, C control, T transmit, Z safety/SIS, V valve, E element).', { size: 12 });
+    return s;
+  }
+
+  function render(d) {
+    var s = frame(d);
+    if (d.kind === 'legend') return s + legend();
+    var order = ['bl', 'road', 'rack', 'bldg', 'txt', 'table', 'scale', 'line', 'sig', 'eq', 'wall', 'ugm', 'fe', 'trap', 'sb', 'valve', 'inst', 'sp', 'off'];
+    order.forEach(function (k) {
+      d.items.forEach(function (it) {
+        if (it.k !== k) return;
+        if (k === 'eq') s += drawEq(it, d);
+        else if (k === 'line') s += drawLine(it, d);
+        else if (k === 'valve') s += drawValve(it);
+        else if (k === 'inst') s += drawInst(it);
+        else if (k === 'off') s += drawOff(it, d);
+        else s += drawOther(it, d);
+      });
+    });
+    return s;
+  }
+
+  // ---------------- details
+  var LETTER1 = { F: 'Flow', L: 'Level', P: 'Pressure', T: 'Temperature', A: 'Analysis (quality)', S: 'Speed' };
+  var LETTERN = { I: 'indicator', C: 'controller', T: 'transmitter', Z: 'safety (SIS)', V: 'valve', E: 'element', H: 'high', L: 'low' };
+  function decodeTag(tag) {
+    var p = splitTag(tag)[0];
+    if (!LETTER1[p[0]]) return '';
+    return LETTER1[p[0]] + ' ' + p.slice(1).split('').map(function (c) { return LETTERN[c] || c; }).join(', ');
+  }
+  function row(k, v) { return '<tr><th>' + esc(k) + '</th><td>' + v + '</td></tr>'; }
+  function sameLine(it) {
+    if (it.k !== 'line' || it.stream) return [];
+    return allItems.filter(function (o) { return o !== it && o.k === 'line' && o.no === it.no; });
+  }
+  function details(it) {
+    var h = '';
+    if (it.k === 'line' && it.stream) return '<h3>Stream ' + it.stream + '</h3><p>On a PFD, streams are numbered. The stream table gives flow, temperature and pressure.</p>';
+    if (it.k === 'line') {
+      var p = lineInfo(it), cl = S.CLASSES[p.cls] || {};
+      var ugTxt = !it.ug ? 'Above ground' : it.ug.length >= it.pts.length - 1 ? 'Buried' : 'Partly buried (see UG / AG marks)';
+      h += '<h3>Line ' + esc(it.no) + '</h3><table class="grid decode">' +
+        row('Size', esc(p.size) + '" (DN ' + (S.CODES.dn[p.size] || '?') + ')') + row('Service', esc(p.service) + ' = ' + esc(S.CODES.service[p.service] || '?')) +
+        row('Number', esc(p.number)) + row('Pipe class', esc(p.cls) + ' = ' + esc(cl.material + ', ' + cl.rating + ', corrosion allowance ' + cl.ca)) +
+        row('Insulation', esc(p.ins) + ' = ' + esc(S.CODES.insulation[p.ins] || '?')) + '</table>';
+      h += '<h4>Line list entry</h4><table class="grid">' + row('From', esc(it.from)) + row('To', esc(it.to)) + row('Fluid', esc(it.fluid)) +
+        row('Design pressure', it.dp + ' barg') + row('Design temperature', it.dt + ' °C') + row('Test pressure', it.tp + ' barg') +
+        row('Above or buried', ugTxt) + row('Indoor or outdoor', esc(it.loc)) + '</table>';
+      var o = sameLine(it);
+      if (o.length) h += '<p>Same line number also on: ' + o.map(function (x) { return '<button class="jump" data-dwg="' + x.dwg + '" data-id="' + esc(x.id) + '">' + esc(x.dwg) + '</button>'; }).join(' ') + '</p>';
+      return h;
+    }
+    if (it.k === 'eq') {
+      h += '<h3>' + esc(it.id) + ' ' + esc(it.name) + '</h3><table class="grid">';
+      Object.keys(it.data).forEach(function (k) { h += row(k, esc(it.data[k])); });
+      if (!Object.keys(it.data).length) h += row('Note', 'See the P&ID for the datasheet.');
+      return h + '</table>';
+    }
+    if (it.k === 'valve') {
+      h += '<h3>' + esc(it.id) + '</h3><table class="grid">' + row('Type', VALVE_NAME[it.type]) + row('Size', esc(it.size || '')) + row('What it does', esc(it.desc || ''));
+      var POS = { NO: 'Normally open', NC: 'Normally closed', LO: 'Locked open (must not be closed in service)', LC: 'Locked closed' };
+      var FAIL = { FC: 'Fail closed: closes if air or signal is lost', FO: 'Fail open: opens if air or signal is lost', self: 'Self-acting (no air or signal needed)' };
+      if (it.pos) h += row('Normal position', POS[it.pos]);
+      if (it.fail) h += row('On loss of air', FAIL[it.fail]);
+      if (it.set) h += row('Set pressure', esc(it.set));
+      return h + '</table>';
+    }
+    if (it.k === 'inst') {
+      var LOC = { field: 'In the field (on the plant)', dcs: 'In the DCS (control room screen)', sis: 'Safety instrumented system (separate from the DCS)' };
+      return '<h3>' + esc(it.id) + '</h3><table class="grid">' + row('Tag letters', esc(decodeTag(it.id))) + row('What it does', esc(it.desc || '')) +
+        row('Where', LOC[it.loc]) + (it.range ? row('Range', esc(it.range)) : '') + (it.signal ? row('Signal', esc(it.signal)) : '') + '</table>';
+    }
+    if (it.k === 'bldg') return '<h3>' + esc(it.id) + '</h3><p>' + esc(it.info || it.name) + '</p><p class="muted">Dashed boundary = building. Pipes cross the wall in a sleeve.</p>';
+    if (it.k === 'sb') return '<h3>Spec break ' + esc(it.a) + ' / ' + esc(it.b) + '</h3><p>The pipe class changes here. Each side has its own material and rating:</p><table class="grid">' +
+      row(it.a, esc(S.CLASSES[it.a].material + ', ' + S.CLASSES[it.a].rating)) + row(it.b, esc(S.CLASSES[it.b].material + ', ' + S.CLASSES[it.b].rating)) + '</table>';
+    if (it.k === 'off') return '<h3>Off-page connector</h3><p>' + esc(it.text) + '</p>' + (it.go ? '<button class="primary jump" data-dwg="' + it.go + '">Open ' + esc(it.go) + '</button>' : '<p class="muted">This drawing is not in the training set.</p>');
+    if (it.k === 'sp') return '<h3>' + esc(it.id) + ' sample point</h3><p>' + esc(it.desc) + '</p>';
+    if (it.k === 'road' || it.k === 'rack') return '<h3>' + esc(it.name) + '</h3>';
+    return '';
+  }
+
+  // ---------------- UI
+  var $ = function (s) { return document.querySelector(s); };
+  var svg = $('#view'), world = $('#world'), side = $('#detail');
+  var vp = new TP.Viewport(svg, world, WORLD, { min: 0.15, max: 8, onChange: function (s) { $('#zpct').textContent = Math.round(s * 100) + '%'; } });
+  new TP.Tips();
+  var cur = null, sel = null;
+
+  function show(id, focusId) {
+    cur = S.DRAWINGS.filter(function (d) { return d.id === id; })[0];
+    world.innerHTML = render(cur);
+    document.querySelectorAll('#dwgs button').forEach(function (b) { b.classList.toggle('primary', b.dataset.d === id); b.setAttribute('aria-pressed', b.dataset.d === id); });
+    $('#dwgsel').value = id;
+    $('#tableview').hidden = true; $('#stage').hidden = false;
+    sel = null;
+    requestAnimationFrame(function () { vp.fit(WORLD); if (focusId) select(focusId, true); });
+    TP.store.set('sim01.dwg', id);
+  }
+  function select(id, zoom) {
+    world.querySelectorAll('.it.sel').forEach(function (e) { e.classList.remove('sel'); });
+    var it = byId[cur.id][id]; if (!it) return;
+    sel = it;
+    var g = world.querySelector('.it[data-id="' + CSS.escape(id) + '"]');
+    if (g) { g.classList.add('sel'); if (zoom) { var b = g.getBBox(); vp.focus({ x: b.x, y: b.y, w: b.width, h: b.height }, 1.2); } }
+    side.innerHTML = details(it);
+    if (!tasksActive()) setTab('detail');
+  }
+  function onItem(id) {
+    var it = byId[cur.id][id];
+    if (tasksActive() && Tasks.wantsClick()) { Tasks.click(id); select(id, false); setTab('tasks'); return; }
+    if (it && it.k === 'off' && it.go) { select(id, false); return; }
+    select(id, false);
+  }
+  world.addEventListener('click', function (e) { var g = e.target.closest('.it'); if (g) onItem(g.dataset.id); });
+  world.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { var g = e.target.closest('.it'); if (g) { e.preventDefault(); onItem(g.dataset.id); } } });
+  document.addEventListener('click', function (e) {
+    var j = e.target.closest('.jump'); if (!j) return;
+    show(j.dataset.dwg, j.dataset.id || null);
+  });
+
+  // drawing buttons
+  var nav = $('#dwgs'), dsel = $('#dwgsel');
+  S.DRAWINGS.forEach(function (d) {
+    var b = document.createElement('button'); b.dataset.d = d.id; b.textContent = d.id === 'LEGEND' ? 'Legend' : d.id === 'PLOT' ? 'Plot plan' : d.id;
+    b.setAttribute('data-tip', d.title); b.onclick = function () { show(d.id); }; nav.appendChild(b);
+    var o = document.createElement('option'); o.value = d.id; o.textContent = d.title; dsel.appendChild(o);
+  });
+  dsel.onchange = function () { show(dsel.value); };
+
+  // zoom bar
+  $('#zin').onclick = function () { vp.zoomAt(1.25); };
+  $('#zout').onclick = function () { vp.zoomAt(0.8); };
+  $('#zfit').onclick = function () { vp.fit(WORLD); };
+  $('#z100').onclick = function () { vp.actual(); };
+
+  // search
+  var dl = $('#tags'), seen = {};
+  allItems.forEach(function (it) {
+    var key = it.k === 'line' && !it.stream ? it.no : it.id;
+    if (seen[key] || it.k === 'off' || it.stream) return; seen[key] = 1;
+    var o = document.createElement('option'); o.value = key; dl.appendChild(o);
+  });
+  $('#search').addEventListener('change', function () {
+    var q = this.value.trim().toUpperCase(); if (!q) return;
+    var hit = allItems.filter(function (it) { return (it.id && it.id.toUpperCase() === q) || (it.no && it.no.toUpperCase() === q); })
+      .sort(function (a, b) { return (a.dwg === 'PFD' || a.dwg === 'PLOT') - (b.dwg === 'PFD' || b.dwg === 'PLOT'); })[0];
+    if (hit) show(hit.dwg, hit.id); else { side.innerHTML = '<p class="bad">Not found: ' + esc(q) + '</p>'; setTab('detail'); }
+  });
+
+  // tables
+  function tableView(kind) {
+    var tv = $('#tableview'), h = '';
+    var pids = S.DRAWINGS.filter(function (d) { return d.kind === 'pid'; });
+    function items(k) { var r = []; pids.forEach(function (d) { d.items.forEach(function (it) { if (it.k === k) r.push(it); }); }); return r; }
+    if (kind === 'lines') {
+      var done = {};
+      h = '<h2>Line list</h2><table class="grid"><tr><th>Line number</th><th>From</th><th>To</th><th>Fluid</th><th>Design barg / °C</th><th>Test barg</th><th>Above / buried</th><th>Indoor / outdoor</th><th>Drawing</th></tr>';
+      items('line').forEach(function (it) {
+        if (done[it.no + it.from]) return; done[it.no + it.from] = 1;
+        h += '<tr class="go" data-dwg="' + it.dwg + '" data-id="' + esc(it.id) + '" tabindex="0"><td><b>' + esc(it.no) + '</b></td><td>' + esc(it.from) + '</td><td>' + esc(it.to) + '</td><td>' + esc(it.fluid) + '</td><td>' + it.dp + ' / ' + it.dt + '</td><td>' + it.tp + '</td><td>' +
+          (!it.ug ? 'Above' : it.ug.length >= it.pts.length - 1 ? 'Buried' : 'Partly buried') + '</td><td>' + esc(it.loc) + '</td><td>' + it.dwg + '</td></tr>';
+      });
+    } else if (kind === 'eq') {
+      h = '<h2>Equipment list</h2><table class="grid"><tr><th>Tag</th><th>Name</th><th>Type</th><th>Location</th><th>Drawing</th></tr>';
+      items('eq').forEach(function (it) { h += '<tr class="go" data-dwg="' + it.dwg + '" data-id="' + esc(it.id) + '" tabindex="0"><td><b>' + esc(it.id) + '</b></td><td>' + esc(it.name) + '</td><td>' + esc(it.data.Type || '') + '</td><td>' + esc(it.data.Location || '') + '</td><td>' + it.dwg + '</td></tr>'; });
+    } else if (kind === 'inst') {
+      h = '<h2>Instrument index</h2><table class="grid"><tr><th>Tag</th><th>Meaning of letters</th><th>Service</th><th>Range</th><th>Where</th><th>Drawing</th></tr>';
+      items('inst').forEach(function (it) { h += '<tr class="go" data-dwg="' + it.dwg + '" data-id="' + esc(it.id) + '" tabindex="0"><td><b>' + esc(it.id) + '</b></td><td>' + esc(decodeTag(it.id)) + '</td><td>' + esc(it.desc || '') + '</td><td>' + esc(it.range || '') + '</td><td>' + esc(it.loc.toUpperCase()) + '</td><td>' + it.dwg + '</td></tr>'; });
+    } else {
+      h = '<h2>Pipe class sheet</h2><table class="grid"><tr><th>Class</th><th>Material</th><th>Rating</th><th>Corrosion allowance</th><th>Used for</th></tr>';
+      Object.keys(S.CLASSES).forEach(function (k) { var c = S.CLASSES[k]; h += '<tr><td><b>' + k + '</b></td><td>' + esc(c.material) + '</td><td>' + esc(c.rating) + '</td><td>' + esc(c.ca) + '</td><td>' + esc(c.use) + '</td></tr>'; });
+    }
+    tv.innerHTML = h + '</table><p class="muted">Fictional plant. Values are illustrative. Click a row to find it on its drawing.</p>';
+    tv.hidden = false; $('#stage').hidden = true;
+    document.querySelectorAll('#dwgs button').forEach(function (b) { b.classList.remove('primary'); });
+  }
+  $('#tableview').addEventListener('click', function (e) { var r = e.target.closest('tr.go'); if (r) show(r.dataset.dwg, r.dataset.id); });
+  $('#tableview').addEventListener('keydown', function (e) { if (e.key === 'Enter') { var r = e.target.closest('tr.go'); if (r) show(r.dataset.dwg, r.dataset.id); } });
+  document.querySelectorAll('[data-table]').forEach(function (b) { b.onclick = function () { tableView(b.dataset.table); }; });
+
+  // side tabs
+  function setTab(n) {
+    document.querySelectorAll('.stab').forEach(function (b) { b.classList.toggle('primary', b.dataset.tab === n); b.setAttribute('aria-selected', b.dataset.tab === n); });
+    document.querySelectorAll('.pane').forEach(function (p) { p.hidden = p.id !== n; });
+  }
+  function tasksActive() { return !$('#tasks').hidden; }
+  document.querySelectorAll('.stab').forEach(function (b) { b.onclick = function () { setTab(b.dataset.tab); }; });
+
+  // codes pane
+  (function () {
+    var h = '<h3>Line number</h3><p><b>size" - service - number - pipe class - insulation</b><br>Example: 3"-P-1001-A1A-N</p><table class="grid">';
+    Object.keys(S.CODES.service).forEach(function (k) { h += row(k, esc(S.CODES.service[k])); });
+    h += '</table><h4>Insulation codes</h4><table class="grid">';
+    Object.keys(S.CODES.insulation).forEach(function (k) { h += row(k, esc(S.CODES.insulation[k])); });
+    h += '</table><h4>Pipe classes</h4><table class="grid">';
+    Object.keys(S.CLASSES).forEach(function (k) { h += row(k, esc(S.CLASSES[k].material + ', ' + S.CLASSES[k].rating)); });
+    h += '</table><h4>Instrument letters</h4><table class="grid">';
+    Object.keys(LETTER1).forEach(function (k) { h += row(k + ' (first)', LETTER1[k]); });
+    Object.keys(LETTERN).forEach(function (k) { h += row(k + ' (next)', LETTERN[k]); });
+    $('#codes').innerHTML = h + '</table><p class="muted">Codes follow the Training Plant TP legend. Your site uses its own legend sheet.</p>';
+  })();
+
+  // ---------------- tasks
+  var Tasks = (function () {
+    var T = S.TASKS, state = TP.store.get('sim01.tasks', {}), idx = 0, tries = 0, trace = [];
+    function save() { TP.store.set('sim01.tasks', state); }
+    function score() { return T.filter(function (x) { return state[x.id] === 'ok'; }).length; }
+    function draw(msg) {
+      var x = T[idx], h = '<p class="muted">Task ' + (idx + 1) + ' of ' + T.length + ' · Correct: <b id="score">' + score() + '</b></p>';
+      h += '<div class="task"><p><b>' + esc(x.q) + '</b></p>';
+      if (x.kind === 'choice') {
+        h += '<div class="opts" role="radiogroup">' + x.opts.map(function (o, i) { return '<label><input type="radio" name="opt" value="' + i + '"> ' + esc(o) + '</label>'; }).join('') + '</div><button id="tcheck" class="primary">Check answer</button>';
+      } else if (x.kind === 'trace') {
+        h += '<p class="muted">Clicked so far: ' + (trace.length ? trace.map(esc).join(' → ') : 'nothing yet') + '</p><button id="treset">Start the trace again</button>';
+      } else h += '<p class="muted">Click the item on the drawing.</p>';
+      h += '</div><div id="tfeed" aria-live="polite">' + (msg || '') + '</div>';
+      h += '<div class="trow"><button id="tprev" data-tip="Previous task">◀ Back</button><button id="tnext" data-tip="Next task">Next ▶</button><button id="treset2" data-tip="Clear all answers">Reset all</button></div>';
+      h += '<ol class="tlist">' + T.map(function (y, i) { return '<li class="' + (state[y.id] || '') + (i === idx ? ' cur' : '') + '"><button class="linkish" data-i="' + i + '">' + esc(y.q.slice(0, 60)) + (y.q.length > 60 ? '…' : '') + '</button></li>'; }).join('') + '</ol>';
+      $('#tasks').innerHTML = h;
+      var c = $('#tcheck'); if (c) c.onclick = function () { var v = $('input[name=opt]:checked'); if (v) answer(+v.value === x.ans); };
+      var r = $('#treset'); if (r) r.onclick = function () { trace = []; draw(); };
+      $('#tprev').onclick = function () { go(Math.max(0, idx - 1)); };
+      $('#tnext').onclick = function () { go(Math.min(T.length - 1, idx + 1)); };
+      $('#treset2').onclick = function () { state = {}; save(); go(0); };
+      document.querySelectorAll('.tlist button').forEach(function (b) { b.onclick = function () { go(+b.dataset.i); }; });
+    }
+    function go(i) { idx = i; tries = 0; trace = []; if (!cur || cur.id !== T[i].d) show(T[i].d); draw(); }
+    function answer(ok) {
+      var x = T[idx];
+      if (ok) { state[x.id] = 'ok'; save(); draw('<p class="ok"><b>Correct.</b> ' + esc(x.why) + '</p>'); return; }
+      tries++;
+      if (tries >= 2) { state[x.id] = 'bad'; save(); draw('<p class="bad"><b>Not quite.</b> ' + esc(x.why) + '</p>'); }
+      else draw('<p class="bad">Not quite. Try once more.</p>');
+    }
+    return {
+      start: function () { go(0); },
+      wantsClick: function () { var x = T[idx]; return x && (x.kind === 'click' || x.kind === 'trace') && state[x.id] !== 'ok'; },
+      click: function (id) {
+        var x = T[idx];
+        if (x.kind === 'click') return answer(x.ans.indexOf(id) >= 0);
+        var want = x.seq[trace.length];
+        if (id === want) {
+          trace.push(id);
+          if (trace.length === x.seq.length) { trace = []; return answer(true); }
+          return draw('<p class="ok">Yes, ' + esc(id) + '. Keep going.</p>');
+        }
+        trace = []; answer(false);
+      }
+    };
+  })();
+
+  setTab('tasks');
+  show(TP.store.get('sim01.dwg', 'P100-01'));
+  Tasks.start();
+  window.SIM01APP = { show: show, select: select, vp: vp, current: function () { return cur && cur.id; } };
+})();
+</script>
+</body>
+</html>
